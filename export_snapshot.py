@@ -144,12 +144,18 @@ def main(argv=None):
         return 1
 
     prev_asof = read_asof(out)
-
-    # 0) 기준일이 같으면 아무것도 건드리지 않는다(휴장일)
-    db_asof = read_db_asof(args.db)
-    if prev_asof and db_asof and db_asof == prev_asof and not args.force:
-        print("[skip] 기준일이 그대로입니다(%s) — 장이 열리지 않았거나 이미 반영된 자료입니다." % db_asof)
-        return 0
+    prev_bytes, prev_side, prev_snap = None, None, None
+    try:
+        with open(out, "rb") as f:
+            prev_bytes = f.read()
+        prev_snap = json.loads(gzip.decompress(prev_bytes).decode("utf-8"))
+    except Exception:
+        prev_snap = None
+    try:
+        with open(sidecar, "rb") as f:
+            prev_side = f.read()
+    except Exception:
+        prev_side = None
 
     # 1) DB → 스냅샷
     conv = ["--from-db", args.db, "--out", out, "--sidecar", sidecar]
@@ -160,6 +166,26 @@ def main(argv=None):
 
     with gzip.open(out, "rt", encoding="utf-8") as f:
         snap = json.load(f)
+
+    # 1-1) 내용이 그대로면(휴장일 재실행 등) 파일을 되돌리고 아무것도 올리지 않는다.
+    def _norm(d):
+        d = dict(d or {})
+        for k in ("generated", "scan_ms", "ok_bars"):
+            d[k] = 0
+        return json.dumps(d, sort_keys=True, ensure_ascii=False)
+
+    if prev_snap and not args.force and _norm(snap) == _norm(prev_snap):
+        try:
+            if prev_bytes:
+                with open(out, "wb") as f:
+                    f.write(prev_bytes)
+            if prev_side:
+                with open(sidecar, "wb") as f:
+                    f.write(prev_side)
+        except Exception:
+            pass
+        print("[skip] 자료가 그대로입니다(%s) — 장이 열리지 않았거나 이미 반영된 스캔입니다." % (snap.get("asof") or ""))
+        return 0
 
     # 2) 일봉 보강 (차트·백테스트용)
     if not args.no_fetch_bars:
