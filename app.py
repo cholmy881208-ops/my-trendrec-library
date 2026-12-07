@@ -884,14 +884,18 @@ def preset_of(f2):
     return "커스텀"
 
 
-def push_conditions(f2):
-    """F2 값을 위젯 상태에 밀어넣는다(위젯이 만들어지기 전에만 호출)."""
+def push_conditions(f2, apply=True):
+    """F2 값을 위젯 상태에 밀어넣는다(위젯이 만들어지기 전에만 호출).
+
+    apply=False 이면 화면의 입력값만 채우고 실제 적용(F2)은 [적용] 버튼에 맡긴다.
+    """
     ss = st.session_state
     base = default_f2()
     base.update(f2 or {})
     for k, v in base.items():
         ss["c_" + k] = v
-    ss["F2"] = base
+    if apply:
+        ss["F2"] = base
 
 
 def apply_pending():
@@ -1222,7 +1226,10 @@ def condition_panel(bundle=None, inline=False):
     """세부 조건 — 사이드바와 스크리너 » 조건에서 같은 위젯을 쓴다."""
     ss = st.session_state
     F2 = ss.get("F2") or default_f2()
-    cur_preset = preset_of(F2)
+    try:
+        cur_preset = preset_of(read_conditions())
+    except Exception:
+        cur_preset = preset_of(F2)
 
     st.markdown(
         '<div class="condhead"><b>조건</b>'
@@ -1249,8 +1256,8 @@ def condition_panel(bundle=None, inline=False):
                         new.update(PRESETS[name])
                     new["sort"] = F2.get("sort") or new["sort"]
                     new["n"] = int(F2.get("n") or new["n"])
-                    push_conditions(new)
-                    flash("%s 조건을 채웠습니다 — [적용]을 누르세요." % name, "info")
+                    push_conditions(new, apply=False)
+                    flash("%s 조건을 채웠습니다 — [적용]을 누르면 반영됩니다." % name, "info")
                     st.rerun()
 
     # ---- 대상
