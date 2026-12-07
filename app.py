@@ -2502,6 +2502,16 @@ def _bt_flags(P, i):
     return f
 
 
+def _bad(v):
+    """None 이거나 NaN인가."""
+    if v is None:
+        return True
+    try:
+        return v != v
+    except Exception:
+        return True
+
+
 def _bt_pass(rec, F, F2):
     """그날 계산된 값에 차 · 규모 · 가격 · 실적 조건을 적용."""
     if F.get("c"):
@@ -2514,11 +2524,11 @@ def _bt_pass(rec, F, F2):
         return True
     if (F2.get("univ") or "전체") == "신규":
         ily = rec.get("ily")
-        if ily is None or ily > 3:
+        if _bad(ily) or ily > 3:
             return False
     if F2.get("mcap_on"):
         mc = rec.get("mcap_eok")
-        if mc is None:
+        if _bad(mc):
             return False
         if mc < float(F2.get("mcap_min") or 0):
             return False
@@ -2526,17 +2536,17 @@ def _bt_pass(rec, F, F2):
             if mc > float(F2["mcap_max"]):
                 return False
     if F2.get("mpc_on"):
-        if rec.get("mpc") is None or rec["mpc"] > float(F2.get("mpc_max") or 0):
+        if _bad(rec.get("mpc")) or rec["mpc"] > float(F2.get("mpc_max") or 0):
             return False
     if F2.get("mrank_on"):
         r = rec.get("mrk")
-        if r is None or r < float(F2.get("mrank_min") or 0):
+        if _bad(r) or r < float(F2.get("mrank_min") or 0):
             return False
         if F2.get("mrank_max") and r > float(F2["mrank_max"]):
             return False
 
     def rng(val, lo, hi, zero_max=True):
-        if val is None:
+        if _bad(val):
             return False
         if lo is not None and val < float(lo):
             return False
@@ -2553,19 +2563,19 @@ def _bt_pass(rec, F, F2):
                                      zero_max=False):
         return False
     if F2.get("l52_on"):
-        if rec.get("l52u") is None or rec["l52u"] < float(F2.get("l52_min") or 0):
+        if _bad(rec.get("l52u")) or rec["l52u"] < float(F2.get("l52_min") or 0):
             return False
     if F2.get("l52r_on"):
-        if rec.get("l52r") is None or rec["l52r"] > float(F2.get("l52r_max") or 0):
+        if _bad(rec.get("l52r")) or rec["l52r"] > float(F2.get("l52r_max") or 0):
             return False
     for lab in ("1", "3", "6", "12"):
         v = F2.get("rs%s_min" % lab) or 0
-        if v and (rec.get("rsp" + lab) is None or rec["rsp" + lab] < float(v)):
+        if v and (_bad(rec.get("rsp" + lab)) or rec["rsp" + lab] < float(v)):
             return False
     for key in ("qrev", "qop", "qni", "arev", "aop", "ani", "qopm", "aopm", "roe"):
         if F2.get(key + "_on"):
             v = rec.get(key)
-            if v is None or v < float(F2.get(key + "_min") or 0):
+            if _bad(v) or v < float(F2.get(key + "_min") or 0):
                 return False
     return True
 
@@ -2607,6 +2617,8 @@ def run_periodic_backtest(bundle, F, F2, dates, horizon):
             s = meta.get(code) or {}
             h52 = p["h52"][i]
             l52 = p["l52"][i]
+            h52 = None if h52 != h52 else h52
+            l52 = None if l52 != l52 else l52
             rec = {
                 "code": code, "name": s.get("name") or code, "price": price,
                 "f": _bt_flags(p, i),
