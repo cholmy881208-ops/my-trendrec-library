@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Streamlit 비밀값 (있어도 저장소에 올리지 않는다)
+.streamlit/secrets.toml
+
+# 로컬 스캔 산출물 — data/ 의 스냅샷은 반드시 커밋한다
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+data/*.tmp
+data/user_state.json
