@@ -587,7 +587,7 @@ def fetch_detail_live(code: str, nonce: int = 0):
             out["news"].append({"t": title, "o": it.get("officeName"),
                                 "dt": str(it.get("datetime") or "")[:12],
                                 "u": it.get("mobileNewsUrl"), "b": False, "g": False})
-            if len(out["news"]) >= 12:
+            if len(out["news"]) >= 15:
                 break
     except Exception:
         pass
@@ -634,6 +634,8 @@ def init_state():
     ss.setdefault("flash", None)
     ss.setdefault("bt", {})
     ss.setdefault("table_pick", None)
+    ss.setdefault("detail_code", None)
+    ss.setdefault("detail_dismissed", False)
 
 
 def default_filters():
@@ -1446,6 +1448,236 @@ def page_screener(bundle):
         render_combos(bundle, res, F)
 
 
+
+# ================================================================ 종목 상세(공용)
+def condition_tags(row):
+    """차·수·재·시·실 충족 여부를 배지로."""
+    if not row:
+        return ""
+
+    def tag(on, text, color=BRASS):
+        if on:
+            style = (f"color:{color};border-color:rgba(201,168,107,.45);"
+                     f"background:rgba(201,168,107,.12)")
+            mark = "✓"
+        else:
+            style = f"color:{MUTE};border-color:{LINE};background:transparent"
+            mark = "·"
+        return f'<span class="tag" style="{style}">{mark} {text}</span>'
+
+    c = []
+    if row.get("c1"):
+        c.append("200일선 돌파" + (f" D-{int(row['c1d'])}" if row.get("c1d") is not None else ""))
+    if row.get("c2"):
+        c.append("신고가 " + (f"{row['c2x']:+.1f}%" if row.get("c2x") is not None else "근접"))
+    if row.get("c3"):
+        c.append("정배열")
+    s_ = []
+    if row.get("fok"):
+        s_.append("외국인 " + ("3일 연속" if (row.get("fs") or 0) >= 3 else "5일 중 4일+"))
+    if row.get("ook"):
+        s_.append("기관 " + ("3일 연속" if (row.get("os") or 0) >= 3 else "5일 중 4일+"))
+    m = []
+    if row.get("big"):
+        m.append("1조 이상 투자·수주")
+    if row.get("glob"):
+        m.append("해외 대기업 수주·언급")
+    e = []
+    if row.get("rev") is not None:
+        e.append(f"매출 {row['rev']:+.1f}%")
+    if row.get("op") is not None:
+        e.append(f"영업익 {row['op']:+.1f}%")
+    if row.get("turn"):
+        e.append("흑자전환")
+    hot = bool(row.get("hot"))
+    return " ".join([
+        tag(bool(c), "차 · " + (" / ".join(c) if c else "미충족")),
+        tag(bool(s_), "수 · " + (" / ".join(s_) if s_ else "미충족")),
+        tag(bool(m), "재 · " + (" / ".join(m) if m else "미충족")),
+        tag(hot, "시 · " + (f"{esc(row.get('s') or '')} 단체 상승" if hot else "단체 상승 아님"), TEAL),
+        tag(bool(e) and (row.get("d4") or row.get("turn")), "실 · " + (" / ".join(e) if e else "자료 없음")),
+    ])
+
+
+def collect_news(bundle, code, limit=15):
+    """스냅샷 뉴스 + 실시간 뉴스를 합쳐 최신순으로."""
+    base = list(bundle["news"].get(code) or [])
+    live = []
+    try:
+        live = fetch_detail_live(code, st.session_state.get("live_nonce", 0)).get("news") or []
+    except Exception:
+        live = []
+    out, seen = [], set()
+    for x in sorted(base + live, key=lambda x: str(x.get("dt") or ""), reverse=True):
+        t = x.get("t")
+        if not t or t in seen:
+            continue
+        seen.add(t)
+        out.append(x)
+        if len(out) >= limit:
+            break
+    return out, bool(live)
+
+
+def news_html(items):
+    rows = []
+    for x in items:
+        tags = ""
+        if x.get("b"):
+            tags += '<span class="tg big">대규모</span>'
+        if x.get("g"):
+            tags += '<span class="tg glob">해외</span>'
+        dt = str(x.get("dt") or "")
+        dtxt = f"{dt[4:6]}.{dt[6:8]} {dt[8:10]}:{dt[10:12]}" if len(dt) >= 12 else ""
+        inner = (f'<div class="nt">{esc(x.get("t"))}</div>'
+                 f'<div class="nm2"><span>{esc(x.get("o") or "")}</span>'
+                 f'<span>{dtxt}</span>{tags}</div>')
+        if x.get("u"):
+            rows.append(f'<a href="{esc(x["u"])}" target="_blank" rel="noopener">{inner}</a>')
+        else:
+            rows.append(f'<div class="ni">{inner}</div>')
+    return '<div class="news">' + "".join(rows) + "</div>"
+
+
+def fin_frame(fin):
+    """분기 실적 → (표, 기간 라벨)."""
+    if not fin:
+        return None, []
+    titles = fin.get("t") or []
+    labels = [str(t)[2:7] if len(str(t)) > 6 else str(t) for t in titles]
+    rows = [r for r in (fin.get("rows") or [])
+            if r and r[0] in ("매출액", "영업이익", "당기순이익")]
+    if not rows or not labels:
+        return None, []
+    data = {lab: [] for lab in labels}
+    idx = []
+    for r in rows:
+        idx.append(r[0])
+        for lab, v in zip(labels, r[1]):
+            data[lab].append(v)
+    df = pd.DataFrame(data, index=idx)
+    df.insert(0, "항목", df.index)
+    return df.reset_index(drop=True), labels
+
+
+def render_stock_panel(bundle, code, key_prefix="panel"):
+    """스크리너 안에서 바로 열리는 종목 상세."""
+    ss = st.session_state
+    row = bundle["by_code"].get(code)
+    if not row:
+        st.warning("이 종목의 스캔 자료가 없습니다.")
+        return
+    live = (ss.get("live") or {}).get(code) or {}
+    price, pct, src = row.get("p"), row.get("pct"), "스캔 기준"
+    if live.get("price"):
+        price = live["price"]
+        pct = live.get("pct")
+        src = "⚡ 실시간"
+    dots = "".join(
+        f'<span class="dot {"on" if row.get("d%d" % i) else ""}">{DOT_CHARS[i]}</span>'
+        for i in range(5))
+
+    h1, h2, h3 = st.columns([3.4, 1.35, 0.45])
+    with h1:
+        st.markdown(
+            f'<div class="bkhead" style="padding:2px 0 8px">'
+            f'<div><h2 style="font-size:20px">{esc(row.get("n"))}</h2>'
+            f'<div class="sub">{esc(row.get("s"))} · {esc(code)} · {src}</div></div>'
+            f'<div class="px"><b class="mono">{f_int(price)}</b>'
+            f'<span class="mono" style="color:{pct_color(pct)}">{f_pct(pct)}</span></div>'
+            f'<div style="display:flex;align-items:center;gap:8px;margin-left:6px">'
+            f'<span class="dots">{dots}</span>'
+            f'<span style="font-size:11.5px;color:{BRASS};font-weight:700">'
+            f'{int(row.get("sc") or 0)}점</span></div></div>', unsafe_allow_html=True)
+    with h2:
+        if st.button("📖 차트북에서 크게 보기", key=f"{key_prefix}_book_{code}",
+                     width="stretch"):
+            navigate("차트북", code=code)
+    with h3:
+        if st.button("✕", key=f"{key_prefix}_x_{code}", help="상세 닫기"):
+            ss["detail_dismissed"] = True
+            st.rerun()
+
+    bdf = bundle["bars"].get(code)
+    if bdf is None or bdf.empty:
+        try:
+            with st.spinner("차트를 받아오는 중…"):
+                bdf = fetch_bars_live(code, 300, ss.get("live_nonce", 0))
+        except Exception:
+            bdf = None
+    pc1, pc2 = st.columns([1.4, 3])
+    with pc1:
+        period = st.segmented_control("기간", ["3M", "6M", "1Y"], default="6M",
+                                      key=f"{key_prefix}_per_{code}",
+                                      label_visibility="collapsed")
+    if bdf is not None and not bdf.empty:
+        st.plotly_chart(stock_chart(bdf, period or "6M", code), width="stretch",
+                        config=PLOT_CFG, key=f"{key_prefix}_chart_{code}")
+    else:
+        st.caption("일봉 자료를 받지 못했습니다. 잠시 뒤 다시 눌러 보세요.")
+
+    st.markdown(condition_tags(row), unsafe_allow_html=True)
+
+    s1, s2 = st.columns([1, 1.15], gap="medium")
+    with s1:
+        st.markdown(
+            f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:10px 0 2px">'
+            f'5일 수급 <span style="font-size:10px;color:{MUTE}">외국인·기관 순매수(주)</span></div>',
+            unsafe_allow_html=True)
+        deal = bundle["deal"].get(code)
+        if deal:
+            fig = supply_chart(deal)
+            if fig:
+                st.plotly_chart(fig, width="stretch", config=PLOT_CFG,
+                                key=f"{key_prefix}_sup_{code}")
+            d = pd.DataFrame(deal, columns=["일자", "외국인", "기관"]).tail(5).iloc[::-1]
+            d["일자"] = d["일자"].astype(str).str[5:].str.replace("-", "/")
+            sty = d.style.format({"외국인": "{:+,.0f}", "기관": "{:+,.0f}"}, na_rep="—")
+            sty = sty.map(lambda v: f"color:{UP};font-weight:600" if v > 0 else (
+                f"color:{DOWN};font-weight:600" if v < 0 else ""), subset=["외국인", "기관"])
+            st.dataframe(sty, width="stretch", hide_index=True, height=170,
+                         key=f"{key_prefix}_deal_{code}")
+        else:
+            st.caption("수급 자료가 없습니다.")
+
+    with s2:
+        st.markdown(
+            f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:10px 0 2px">'
+            f'분기 실적 <span style="font-size:10px;color:{MUTE}">단위 억원</span></div>',
+            unsafe_allow_html=True)
+        fin = bundle["fin"].get(code)
+        if not fin or not fin.get("rows"):
+            try:
+                fin = fetch_detail_live(code, ss.get("live_nonce", 0)).get("fin")
+            except Exception:
+                fin = None
+        frame, labels = fin_frame(fin)
+        if frame is not None:
+            sty = frame.style.format({c: "{:,.1f}" for c in labels}, na_rep="—")
+            st.dataframe(sty, width="stretch", hide_index=True, height=170,
+                         key=f"{key_prefix}_fin_{code}")
+            yoy = []
+            if row.get("rev") is not None:
+                yoy.append(f"매출 {row['rev']:+.1f}%")
+            if row.get("op") is not None:
+                yoy.append(f"영업익 {row['op']:+.1f}%")
+            if row.get("turn"):
+                yoy.append("흑자전환")
+            if yoy:
+                st.caption(" · ".join(yoy) + f" (최근 분기 {fin.get('p') or ''})")
+        else:
+            st.caption("실적 자료가 없습니다.")
+
+    news, live_ok = collect_news(bundle, code, 15)
+    st.markdown(
+        f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:14px 0 4px">'
+        f'재료 · 최근 뉴스 <span style="font-size:10px;color:{MUTE}">{len(news)}건'
+        f'{" · 실시간" if live_ok else ""}</span></div>', unsafe_allow_html=True)
+    if news:
+        st.markdown(news_html(news), unsafe_allow_html=True)
+    else:
+        st.caption("최근 뉴스가 없습니다.")
+
 def render_results(bundle, res, F):
     ss = st.session_state
     if res.empty:
@@ -1467,7 +1699,7 @@ def render_results(bundle, res, F):
         st.markdown(
             f'<div style="display:flex;align-items:center;gap:10px;margin:12px 0 6px">'
             f'<span style="font-size:12.5px;color:{INK2}">총 <b style="color:{BRASS}">{len(res):,}</b>종목</span>'
-            f'<span style="font-size:10.5px;color:{MUTE}">표시 {len(show):,} · 행을 누르면 차트북으로</span>'
+            f'<span style="font-size:10.5px;color:{MUTE}">표시 {len(show):,} · 행을 누르면 아래에 상세가 바로 열립니다</span>'
             f'<span style="flex:1"></span></div>', unsafe_allow_html=True)
 
     tbl = table_frame(show)
@@ -1481,12 +1713,20 @@ def render_results(bundle, res, F):
     except Exception:
         picked = None
 
-    c2, c3, c4 = st.columns([1.4, 1.2, 2.4])
     if picked is not None:
-        name = picked["name"]
-        with c4:
-            if st.button(f"📖 {name} 차트북에서 열기", type="primary", width="stretch"):
-                navigate("차트북", code=str(picked["code"]))
+        ss["detail_code"] = str(picked["code"])
+        ss["detail_dismissed"] = False
+
+    detail = ss.get("detail_code")
+    if detail and detail not in set(res["code"]):
+        ss["detail_code"] = None
+        detail = None
+    if detail and not ss.get("detail_dismissed"):
+        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        with st.container(border=True):
+            render_stock_panel(bundle, detail, key_prefix="scr")
+
+    c2, c3 = st.columns([1.4, 1.2])
 
     # 내보내기 (현재 조건 전체)
     exp = export_frame(res)
@@ -1835,28 +2075,8 @@ def render_stock_detail(bundle, code):
         st.plotly_chart(stock_chart(bdf, period or "6M", code), width="stretch",
                         config=PLOT_CFG, key=f"bk_chart_{code}")
 
-        # 조건 배지
-        fl = []
-        if row:
-            if row["c1"]:
-                fl.append(f'200일선 돌파{" (D-" + str(int(row["c1d"])) + ")" if row.get("c1d") is not None else ""}')
-            if row["c2"]:
-                fl.append(f'신고가 근접 {row["c2x"]:+.1f}%' if row.get("c2x") is not None else "신고가 근접")
-            if row["c3"]:
-                fl.append("정배열")
-            if row["fok"]:
-                fl.append(f'외국인 {"3일↑" if row["fs"] >= 3 else "5일 중 4일+"}')
-            if row["ook"]:
-                fl.append(f'기관 {"3일↑" if row["os"] >= 3 else "5일 중 4일+"}')
-            if row["rev"] is not None:
-                fl.append(f'매출 {row["rev"]:+.1f}%')
-            if row["op"] is not None:
-                fl.append(f'영업익 {row["op"]:+.1f}%')
-            if row["turn"]:
-                fl.append("흑자전환")
-        if fl:
-            st.markdown(" ".join(f'<span class="tag">{esc(x)}</span>' for x in fl),
-                        unsafe_allow_html=True)
+    if row:
+        st.markdown(condition_tags(row), unsafe_allow_html=True)
 
     b1, b2 = st.columns([1, 1.25], gap="medium")
     with b1:
@@ -1886,60 +2106,30 @@ def render_stock_detail(bundle, code):
                 fin = fetch_detail_live(code, ss.get("live_nonce", 0)).get("fin")
             except Exception:
                 fin = None
-        if fin and fin.get("rows"):
-            keys = fin.get("k") or []
-            titles = fin.get("t") or []
-            labels = [str(t)[2:7] if len(str(t)) > 6 else str(t) for t in titles]
-            data = {lab: [] for lab in labels}
-            for r in fin["rows"]:
-                if r[0] not in ("매출액", "영업이익", "당기순이익"):
-                    continue
-                for lab, v in zip(labels, r[1]):
-                    data[lab].append(v)
-            disp = pd.DataFrame(data, index=[r[0] for r in fin["rows"]
-                                             if r[0] in ("매출액", "영업이익", "당기순이익")])
-            disp.insert(0, "항목", disp.index)
-            disp = disp.reset_index(drop=True)
-            sty = disp.style.format({c: "{:,.1f}" for c in labels}, na_rep="—")
+        frame, labels = fin_frame(fin)
+        if frame is not None:
+            sty = frame.style.format({c: "{:,.1f}" for c in labels}, na_rep="—")
             st.dataframe(sty, width="stretch", hide_index=True, height=190,
                          key=f"bk_fin_{code}")
-            if row and (row.get("rev") is not None or row.get("op") is not None or row.get("turn")):
-                txt = []
-                if row.get("rev") is not None:
-                    txt.append(f"매출 {row['rev']:+.1f}%")
-                if row.get("op") is not None:
-                    txt.append(f"영업익 {row['op']:+.1f}%")
-                if row.get("turn"):
-                    txt.append("영업익 흑자전환")
+            txt = []
+            if row and row.get("rev") is not None:
+                txt.append(f"매출 {row['rev']:+.1f}%")
+            if row and row.get("op") is not None:
+                txt.append(f"영업익 {row['op']:+.1f}%")
+            if row and row.get("turn"):
+                txt.append("영업익 흑자전환")
+            if txt:
                 st.caption(" · ".join(txt) + f" (최근 분기 {fin.get('p') or ''})")
         else:
             st.caption("실적 자료가 없습니다.")
 
-    st.markdown(f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:14px 0 4px">'
-                f'재료 · 최근 뉴스</div>', unsafe_allow_html=True)
-    news = bundle["news"].get(code) or []
-    if not news:
-        try:
-            news = fetch_detail_live(code, ss.get("live_nonce", 0)).get("news") or []
-        except Exception:
-            news = []
+    news, live_ok = collect_news(bundle, code, 15)
+    st.markdown(
+        f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:14px 0 4px">'
+        f'재료 · 최근 뉴스 <span style="font-size:10px;color:{MUTE}">{len(news)}건'
+        f'{" · 실시간" if live_ok else ""}</span></div>', unsafe_allow_html=True)
     if news:
-        rows = []
-        for x in news[:10]:
-            tags = ""
-            if x.get("b"):
-                tags += '<span class="tg big">대규모</span>'
-            if x.get("g"):
-                tags += '<span class="tg glob">해외</span>'
-            dt = str(x.get("dt") or "")
-            dtxt = f"{dt[4:6]}.{dt[6:8]} {dt[8:10]}:{dt[10:12]}" if len(dt) >= 12 else ""
-            inner = (f'<div class="nt">{esc(x.get("t"))}</div>'
-                     f'<div class="nm2"><span>{esc(x.get("o") or "")}</span><span>{dtxt}</span>{tags}</div>')
-            if x.get("u"):
-                rows.append(f'<a href="{esc(x["u"])}" target="_blank" rel="noopener">{inner}</a>')
-            else:
-                rows.append(f'<div class="ni">{inner}</div>')
-        st.markdown('<div class="news">' + "".join(rows) + "</div>", unsafe_allow_html=True)
+        st.markdown(news_html(news), unsafe_allow_html=True)
     else:
         st.caption("최근 뉴스가 없습니다.")
 
