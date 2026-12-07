@@ -128,8 +128,6 @@ def main(argv=None):
     ap.add_argument("--sidecar", default="", help="스캔 요약 JSON 경로")
     ap.add_argument("--no-push", action="store_true", help="깃 커밋·푸시를 하지 않는다")
     ap.add_argument("--no-fetch-bars", action="store_true", help="DB에 있는 일봉만 사용")
-    ap.add_argument("--no-enrich", action="store_true",
-                    help="상장일·연간 실적 캐시를 새로 받지 않는다(기존 캐시 사용)")
     ap.add_argument("--bars", type=int, default=420, help="받아 올 일봉 수 (기본 420)")
     ap.add_argument("--force", action="store_true", help="기준일이 같아도 다시 생성·푸시")
     ap.add_argument("--message", default="", help="커밋 메시지")
@@ -158,17 +156,6 @@ def main(argv=None):
             prev_side = f.read()
     except Exception:
         prev_side = None
-
-    # 0) 확장 지표 캐시(상장일·연간 실적) — DB에는 없는 값이라 여기서 채운다.
-    if not args.no_enrich:
-        try:
-            import metrics
-            cc = sqlite3.connect(args.db, timeout=20)
-            codes = [r[0] for r in cc.execute("SELECT code FROM scan")]
-            cc.close()
-            metrics.refresh_caches(codes)
-        except Exception as e:  # noqa: BLE001
-            print("[warn] 확장 지표 캐시를 새로 받지 못했습니다(기존 값 사용): %s" % e)
 
     # 1) DB → 스냅샷
     conv = ["--from-db", args.db, "--out", out, "--sidecar", sidecar]
@@ -213,17 +200,8 @@ def main(argv=None):
     n = len(snap.get("stocks") or [])
     asof = snap.get("asof") or ""
     size = os.path.getsize(out)
-    ext_ok = sum(1 for s in (snap.get("stocks") or [])
-                 if s.get("adr") is not None and s.get("mrk"))
-    fin_ok = sum(1 for s in (snap.get("stocks") or [])
-                 if s.get("qrev") is not None or s.get("qop") is not None)
-    roe_ok = sum(1 for s in (snap.get("stocks") or []) if s.get("roe") is not None)
     print("[verify] 기준일 %s · %d종목 · 일봉 %d종목 · %.2f MB"
           % (asof, n, len(snap.get("bars") or {}), size / 1e6))
-    print("[verify] 확장 지표 — 가격 %d · 분기실적 %d · ROE %d종목" % (ext_ok, fin_ok, roe_ok))
-    if n and ext_ok < n * 0.8:
-        print("[warn] 가격 확장 지표가 %d/%d종목만 있습니다. 일봉이 짧은 종목은 정상입니다."
-              % (ext_ok, n))
     if n < MIN_STOCKS:
         print("[stop] 종목이 %d개뿐입니다(최소 %d). DB 스캔이 온전한지 확인하세요." % (n, MIN_STOCKS))
         return 1
@@ -246,8 +224,7 @@ def main(argv=None):
     if rc != 0 and "couldn't find remote ref" not in err_s and "no such ref" not in err_s.lower():
         print("[warn] 원격을 당겨오지 못했습니다(계속 진행): %s" % (err_s or out_s).splitlines()[-1])
 
-    rc, out_s, err_s = sh(["git", "add", "data/market_snapshot.json.gz", "data/last_scan.json",
-                          "data/listing.json.gz", "data/fin_annual.json.gz"],
+    rc, out_s, err_s = sh(["git", "add", "data/market_snapshot.json.gz", "data/last_scan.json"],
                           cwd=repo)
     if rc != 0:
         print("[stop] git add 실패: %s" % (err_s or out_s))
