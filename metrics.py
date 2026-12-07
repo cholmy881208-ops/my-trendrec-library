@@ -350,8 +350,11 @@ def usable_caches():
 
 
 def refresh_caches(codes, getter=None, workers=16, force_listing=False,
-                   annual=True, verbose=True):
-    """상장일·연간 실적 캐시를 필요한 만큼만 새로 받는다(실패한 종목은 기존 값 유지)."""
+                   annual=True, verbose=True, limit=700):
+    """상장일·연간 실적 캐시를 필요한 만큼만 새로 받는다(실패한 종목은 기존 값 유지).
+
+    오래된 것부터 `limit` 종목씩만 받아 하루 실행 시간이 길어지지 않게 한다(multiple runs).
+    """
     listing = load_listing()
     annual_map = load_annual() if annual else {}
     now = time.time()
@@ -362,9 +365,17 @@ def refresh_caches(codes, getter=None, workers=16, force_listing=False,
     todo_annual = [c for c in codes
                    if annual and (c not in annual_map
                                   or now - float((annual_map.get(c) or {}).get("ts") or 0) > ANNUAL_TTL)]
+    todo_listing.sort(key=lambda c: float((listing.get(c) or {}).get("ts") or 0))
+    todo_annual.sort(key=lambda c: float((annual_map.get(c) or {}).get("ts") or 0))
+    wait_l, wait_a = len(todo_listing), len(todo_annual)
+    if limit:
+        todo_listing = todo_listing[:limit]
+        todo_annual = todo_annual[:limit]
 
     if verbose:
-        print("[metrics] 상장일 %d종목 · 연간실적 %d종목 갱신" % (len(todo_listing), len(todo_annual)),
+        print("[metrics] 상장일 %d종목 · 연간실적 %d종목 갱신 (남은 대기 %d/%d)"
+              % (len(todo_listing), len(todo_annual),
+                 max(0, wait_l - len(todo_listing)), max(0, wait_a - len(todo_annual))),
               flush=True)
     t0 = time.time()
 
