@@ -107,3 +107,88 @@ python scanner.py --from-db ../trendrec.sqlite3
 - 노트·관심종목·조합 기록은 브라우저 세션과 `data/user_state.json`에 저장됩니다.
   Streamlit Cloud는 재배포 시 파일이 초기화될 수 있으니, 중요한 기록은 ‘내보내기’로 내려받아 두세요.
 - 투자 판단과 손익의 책임은 사용자 본인에게 있습니다. 이 앱은 참고 지표 모음입니다.
+
+---
+
+## 부록 — 자동 스캔 워크플로 파일
+
+평일 15:45(KST) 자동 스캔은 `.github/workflows/daily_scan.yml` 파일로 동작합니다.
+GitHub 연결 앱에 `workflows` 권한이 없으면 이 파일만 자동으로 올릴 수 없으니,
+그럴 때는 GitHub 웹에서 **Add file → Create new file** → 파일 이름에
+`.github/workflows/daily_scan.yml` 을 넣고 아래 내용을 그대로 붙여넣은 뒤 **Commit** 하면 됩니다.
+(파일을 한 번 넣어 두면 이후 자동 스캔은 `data/`만 고치므로 권한 문제가 없습니다.)
+
+```yaml
+name: daily-scan
+
+# 평일 장 마감 뒤(UTC 06:45 = KST 15:45) 전 종목을 다시 스캔해
+# data/market_snapshot.json.gz 를 저장소에 커밋합니다.
+# Streamlit Cloud는 다음 새로고침에 이 파일을 그대로 읽습니다.
+
+on:
+  schedule:
+    - cron: "45 6 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "전 종목 스캔 (끄면 시험용 50종목만)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v4
+
+      - name: 파이썬 준비
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 필요한 패키지
+        run: pip install requests
+
+      - name: 전 종목 스캔
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.full }}" = "false" ]; then
+            python scanner.py --limit 50
+          else
+            python scanner.py
+          fi
+
+      - name: 스냅샷 크기 확인 (15MB 이하)
+        run: |
+          python - <<'PY'
+          import os, sys
+          p = "data/market_snapshot.json.gz"
+          mb = os.path.getsize(p) / 1e6
+          print(f"스냅샷 {mb:.2f} MB")
+          if mb > 15:
+              print("::error::스냅샷이 15MB를 넘습니다 — --top-mcap 값을 줄이세요.")
+              sys.exit(1)
+          PY
+
+      - name: 바뀐 자료 커밋·푸시
+        run: |
+          git config user.name "trendrec-scan[bot]"
+          git config user.email "trendrec-scan@users.noreply.github.com"
+          git add data/market_snapshot.json.gz data/last_scan.json
+          if git diff --cached --quiet; then
+            echo "바뀐 자료가 없습니다."
+            exit 0
+          fi
+          ASOF=$(python -c "import json;print(json.load(open('data/last_scan.json'))['asof'])")
+          git commit -m "chore(scan): 전종목 스캔 ${ASOF}"
+          git push
+```
