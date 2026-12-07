@@ -32,6 +32,8 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
+import metrics
+
 # ---------------------------------------------------------------- 상수
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.join(HERE, "data", "market_snapshot.json.gz")
@@ -602,10 +604,11 @@ def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0)
 
 
 # ---------------------------------------------------------------- 스캔
-def scan_one(item, do_news=True, keep_bars=False):
+def scan_one(item, do_news=True, keep_bars=False, cache_listing=None, cache_annual=None):
     code = item["c"]
     res = {"code": code, "name": item["n"], "market": item["m"], "mcap": item.get("mcap") or 0,
-           "bars": None, "deal": None, "fin": None, "news": None, "ok": False}
+           "bars": None, "deal": None, "fin": None, "news": None, "ok": False,
+           "totals": None, "ann": None, "lst": None}
     try:
         name, rows = fetch_bars(code)
         res["bars"] = rows
@@ -616,8 +619,27 @@ def scan_one(item, do_news=True, keep_bars=False):
     try:
         ig = fetch_integration(code)
         res["deal"] = ig["deal"]
+        res["totals"] = ig.get("totals")
     except Exception:
         pass
+    # 확장 지표용 — 상장 시기(월봉)와 연간 실적. 캐시가 신선하면 그대로 쓰고,
+    # 없을 때만 받는다(전 종목 스캔이 매일 같은 값을 다시 받지 않도록).
+    lst_cached = (cache_listing or {}).get(code)
+    if lst_cached is not None:
+        res["lst"] = {"d": lst_cached.get("d") or "", "n": lst_cached.get("n")}
+    else:
+        try:
+            res["lst"] = metrics.fetch_listing(code, getter=get)
+        except Exception:
+            pass
+    ann_cached = (cache_annual or {}).get(code)
+    if ann_cached is not None:
+        res["ann"] = ann_cached
+    else:
+        try:
+            res["ann"] = metrics.fetch_annual(code, getter=get)
+        except Exception:
+            pass
     news_full = None
     if res["bars"]:
         try:
@@ -632,7 +654,11 @@ def scan_one(item, do_news=True, keep_bars=False):
                 res["news"] = None
     if res["bars"]:
         res["a"] = analyze(code, res["name"], res["bars"], res["deal"], res["fin"],
-                           news_full, item.get("sector") or "기타", item.get("hot"))
+                           news_full, item.get("sector") or "기타", item.get("hot"),
+                           mcap=item.get("mcap") or 0)
+        if res["a"]:
+            metrics.extend(res["a"], bars=res["bars"], fin=res["fin"], mkt=res["totals"],
+                           annual=res["ann"], listing=res["lst"])
         res["ok"] = bool(res["a"])
     if not keep_bars or not res["bars"]:
         res["bars"] = None
@@ -706,6 +732,10 @@ def load_existing(path):
 def run_live(args):
     t0 = time.time()
     watch = [x.strip() for x in (args.watch or WATCH_DEFAULT).split(",") if x.strip()]
+    cache_l, cache_a = metrics.usable_caches()
+    if cache_l or cache_a:
+        print("[metrics] 캐시 사용 — 상장일 %d종목 · 연간실적 %d종목"
+              % (len(cache_l), len(cache_a)), flush=True)
 
     # 1) 업종 시황 + 종목→업종
     try:
@@ -779,7 +809,7 @@ def run_live(args):
                 news_map[r["code"]] = r["news"]
 
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
-        futs = {ex.submit(scan_one, u, not args.no_news, u["c"] in keep): u for u in uni}
+        futs = {ex.submit(scan_one, u, not args.no_news, u["c"] in keep, cache_l, cache_a): u for u in uni}
         try:
             for f in as_completed(futs):
                 done += 1
@@ -810,7 +840,8 @@ def run_live(args):
         print("[retry] 받지 못한 %d종목 재시도 %d/2" % (len(retry), rnd + 1), flush=True)
         still = []
         with ThreadPoolExecutor(max_workers=4) as ex:
-            futs = {ex.submit(scan_one, u, not args.no_news, u["c"] in keep): u for u in retry}
+            futs = {ex.submit(scan_one, u, not args.no_news, u["c"] in keep, cache_l, cache_a): u
+                    for u in retry}
             for f in as_completed(futs):
                 u = futs[f]
                 try:
@@ -828,6 +859,8 @@ def run_live(args):
     if not rows_out:
         print("[stop] 받아 온 종목이 없습니다. 기존 스냅샷을 건드리지 않습니다.", flush=True)
         return 2
+
+    metrics.finalize(rows_out)
 
     asof = ""
     for b in bars_map.values():
@@ -936,12 +969,51 @@ def run_from_db(args):
             "bigt": r.get("bigt") or "", "globt": r.get("globt") or "",
         })
 
-    bars_map = {}
-    for code in keep:
-        rows = c.execute("SELECT d,o,h,l,c,v FROM bars WHERE code=? ORDER BY d", (code,)).fetchall()
-        if rows:
-            bars_map[code] = [[int(x["d"]), round(x["o"], 2), round(x["h"], 2), round(x["l"], 2),
-                               round(x["c"], 2), int(x["v"])] for x in rows[-BARS_KEEP:]]
+    # ---- 확장 지표: 일봉 전체를 한 번 훑어 ADR·거래대금·52주·RS를 계산한다
+    listing = metrics.load_listing()
+    annual_map = metrics.load_annual()
+    mkt_map, fin_raw = {}, {}
+    for r in c.execute("SELECT code,js FROM mkt"):
+        try:
+            mkt_map[r["code"]] = json.loads(r["js"] or "{}")
+        except Exception:
+            mkt_map[r["code"]] = {}
+    for r in c.execute("SELECT code,js FROM fin"):
+        try:
+            fin_raw[r["code"]] = json.loads(r["js"] or "null")
+        except Exception:
+            fin_raw[r["code"]] = None
+
+    bars_map, bar_ext = {}, {}
+    state = {"code": None, "rows": []}
+
+    def flush():
+        code, rows = state["code"], state["rows"]
+        if not code or not rows:
+            return
+        ext = metrics.bar_metrics(rows)
+        if ext:
+            bar_ext[code] = ext
+        if code in keep:
+            bars_map[code] = [[int(x[0]), round(x[1], 2), round(x[2], 2), round(x[3], 2),
+                               round(x[4], 2), int(x[5])] for x in rows[-BARS_KEEP:]]
+
+    for r in c.execute("SELECT code,d,o,h,l,c,v FROM bars ORDER BY code,d"):
+        if r["code"] != state["code"]:
+            flush()
+            state["code"], state["rows"] = r["code"], []
+        state["rows"].append([r["d"], r["o"], r["h"], r["l"], r["c"], r["v"]])
+    flush()
+
+    seen = set()
+    for s in stocks:
+        code = s["c"]
+        seen.add(code)
+        s.update({k: v for k, v in (bar_ext.get(code) or {}).items() if v is not None})
+        metrics.extend(s, fin=fin_raw.get(code), mkt=mkt_map.get(code),
+                       annual=(annual_map.get(code) or {}).get("y"),
+                       listing=listing.get(code))
+    metrics.finalize(stocks)
 
     deal_map = {}
     for code in all_codes:
@@ -950,13 +1022,10 @@ def run_from_db(args):
             deal_map[code] = [[x["d"], x["f"], x["o"]] for x in rows[-5:]]
 
     fin_map, news_map = {}, {}
-    for r in c.execute("SELECT code,js FROM fin"):
-        try:
-            t = trim_fin(json.loads(r["js"]))
-        except Exception:
-            t = None
+    for code, raw in fin_raw.items():
+        t = trim_fin(raw)
         if t:
-            fin_map[r["code"]] = t
+            fin_map[code] = t
     for r in c.execute("SELECT code,js FROM news"):
         try:
             items = json.loads(r["js"]) or []

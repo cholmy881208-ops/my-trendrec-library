@@ -68,8 +68,11 @@ HEADERS = {
     "Referer": "https://m.stock.naver.com/",
 }
 
-NAV = ["시장", "스크리너", "차트북", "연구 노트", "내보내기"]
-NAV_ICON = {"시장": "📈", "스크리너": "🔎", "차트북": "📖", "연구 노트": "📝", "내보내기": "⬇️"}
+NAV = ["시장", "스크리너", "차트북", "엑셀 내보내기", "연구"]
+NAV_ICON = {"시장": "📈", "스크리너": "🔎", "차트북": "📖", "엑셀 내보내기": "⬇️", "연구": "📝"}
+NAV_HINT = {"시장": "지수·업종 시황", "스크리너": "오늘 종목 · 과거 백테스트 · 조합 히스토리",
+            "차트북": "관심종목 차트·실적·뉴스", "엑셀 내보내기": "xlsx·csv로 저장", "연구": "조건 메모·종목 노트"}
+NAV_SUB = ["오늘 종목", "과거 백테스트", "조합 히스토리"]
 
 DOT_LABEL = ["차트", "수급", "재료", "시황", "실적"]
 C_OPTS = {"200일선 강한 돌파": "c1", "200일선 위 신고가": "c2", "정배열": "c3"}
@@ -85,11 +88,52 @@ SORTS = {
     "점수 높은 순": (["sc", "pct"], [False, False]),
     "등락률 높은 순": (["pct", "sc"], [False, False]),
     "등락률 낮은 순": (["pct", "sc"], [True, False]),
-    "거래대금 많은 순": (["tval", "sc"], [False, False]),
-    "신고가 가까운 순": (["c2x", "sc"], [False, False]),
+    "거래대금 많은 순": (["tv20", "sc"], [False, False]),
+    "신고가 가까운 순": (["h52d", "sc"], [False, False]),
     "외국인 순매수 순": (["fsum", "sc"], [False, False]),
-    "시가총액 순": (["mcap", "sc"], [False, False]),
+    "시가총액 큰 순": (["mcap", "sc"], [False, False]),
+    "시가총액 작은 순": (["mcap", "sc"], [True, False]),
+    "52주 저가 상승률 높은 순": (["l52u", "sc"], [False, False]),
+    "RS 12개월 강한 순": (["rsp12", "sc"], [False, False]),
+    "RS 3개월 강한 순": (["rsp3", "sc"], [False, False]),
+    "20일 ADR 높은 순": (["adr", "sc"], [False, False]),
+    "ROE 높은 순": (["roe", "sc"], [False, False]),
+    "영업이익 증가율 순": (["qop", "sc"], [False, False]),
     "이름 순": (["name"], [True]),
+}
+
+# ---- 세부 조건 프리셋 (스크리너 » 조건)
+PRESET_NAMES = ["커스텀", "초대형 Price Act.+실적", "대형 Price Act.+실적",
+                "중대형 Price Act.+실적", "중형 Price Act.+실적", "Crazy (P)"]
+PA_BASE = dict(adr_on=True, adr_min=0.0, adr_max=7.0,
+               h52_on=True, h52_min=-25.0, h52_max=0.0,
+               l52_on=True, l52_min=50.0)
+PRESETS = {
+    "초대형 Price Act.+실적": dict(PA_BASE, mrank_on=True, mrank_min=1, mrank_max=100,
+                                  l52r_on=True, l52r_max=20.0,
+                                  arev_on=True, arev_min=20.0, aop_on=True, aop_min=20.0,
+                                  roe_on=True, roe_min=17.0),
+    "대형 Price Act.+실적": dict(PA_BASE, mpc_on=True, mpc_max=20.0,
+                               l52r_on=True, l52r_max=10.0, qop_on=True, qop_min=20.0),
+    "중대형 Price Act.+실적": dict(PA_BASE, mpc_on=True, mpc_max=40.0,
+                                 l52r_on=True, l52r_max=10.0, qop_on=True, qop_min=20.0),
+    "중형 Price Act.+실적": dict(adr_on=True, adr_min=0.0, adr_max=10.0,
+                               h52_on=True, h52_min=-25.0, h52_max=0.0,
+                               l52_on=True, l52_min=30.0,
+                               mpc_on=True, mpc_max=60.0,
+                               l52r_on=True, l52r_max=40.0, qop_on=True, qop_min=10.0),
+    "Crazy (P)": dict(adr_on=True, adr_min=3.0, adr_max=15.0,
+                      h52_on=True, h52_min=-3.0, h52_max=0.0,
+                      l52_on=True, l52_min=100.0, l52r_on=True, l52r_max=5.0,
+                      tv20_on=True, tv20_min=50.0, rs12_min=90.0),
+}
+PRESET_DESC = {
+    "초대형 Price Act.+실적": "시총 1~100위 · ADR 0~7% · 고가 -25~0% · 저가대비 +50%↑ · 저가상승 상위 20% · 연간 매출·영업익 20%↑ · ROE 17%↑",
+    "대형 Price Act.+실적": "시총 상위 20% · ADR 0~7% · 고가 -25~0% · 저가대비 +50%↑ · 저가상승 상위 10% · 분기 영업익 20%↑",
+    "중대형 Price Act.+실적": "시총 상위 40% · ADR 0~7% · 고가 -25~0% · 저가대비 +50%↑ · 저가상승 상위 10% · 분기 영업익 20%↑",
+    "중형 Price Act.+실적": "시총 상위 60% · ADR 0~10% · 고가 -25~0% · 저가대비 +30%↑ · 저가상승 상위 40% · 분기 영업익 10%↑",
+    "Crazy (P)": "가격만 — ADR 3~15% · 고가 -3~0% · 저가대비 +100%↑ · 저가상승 상위 5% · 거래대금 50억↑ · RS 12개월 상위 10%",
+    "커스텀": "조건을 직접 고릅니다.",
 }
 
 
@@ -215,6 +259,69 @@ div[data-testid="stMetric"]{background:transparent;}
 .stButton button{border-radius:8px;}
 .stDownloadButton button{border-radius:8px;}
 div[data-testid="stTabs"] button{font-size:13px;}
+
+/* ── 상단 탭 내비게이션 ─────────────────────────────── */
+.topnav{margin:0 0 8px;padding:4px 0 8px;border-bottom:1px solid var(--line);}
+.topnav div[data-testid="stButtonGroup"],
+.subnav div[data-testid="stButtonGroup"]{flex-wrap:wrap !important;gap:6px !important;}
+div[data-testid="stPills"]{gap:6px;}
+.topnav div[data-testid="stButtonGroup"] button,
+.subnav div[data-testid="stButtonGroup"] button,
+div[data-testid="stPills"] button,
+div[data-testid="stBaseButton-pills"],
+button[data-testid="stBaseButton-pills"]{
+  border-radius:10px !important;font-size:13.2px !important;padding:6px 14px !important;
+  border:1px solid var(--line) !important;background:var(--card) !important;color:var(--ink2) !important;
+  white-space:nowrap;min-height:0;}
+.topnav div[data-testid="stButtonGroup"] button[kind="pillsActive"],
+.subnav div[data-testid="stButtonGroup"] button[kind="pillsActive"],
+div[data-testid="stPills"] button[kind="pillsActive"],
+button[kind="pillsActive"],
+button[data-testid="stBaseButton-pillsActive"]{
+  background:var(--brass) !important;color:#1b1812 !important;border-color:var(--brass) !important;
+  font-weight:700 !important;box-shadow:0 2px 10px rgba(201,168,107,.25);}
+.subnav div[data-testid="stButtonGroup"] button{font-size:12.4px !important;padding:5px 12px !important;}
+.subnav div[data-testid="stButtonGroup"] button[kind="pillsActive"]{
+  background:var(--upbg) !important;color:#f0b7b0 !important;border-color:rgba(226,104,92,.45) !important;}
+
+/* ── 조건 패널 ────────────────────────────────────── */
+.condhead{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;}
+.condhead b{font-size:14px;color:var(--ink);}
+.condhead span{font-size:10.5px;color:var(--mute);}
+.condrow{display:flex;align-items:center;gap:6px;}
+.condsect{font-size:12px;font-weight:700;color:var(--brass);letter-spacing:.02em;
+  margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line2);}
+.condsect:first-child{border-top:0;padding-top:0;margin-top:2px;}
+.cond-note{font-size:10.5px;color:var(--mute);line-height:1.55;margin-top:4px;}
+.preset-on button{outline:2px solid var(--brass);}
+
+/* ── 비교표 ───────────────────────────────────────── */
+.cmpwrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;}
+.cmp{border-collapse:collapse;width:100%;font-size:11.8px;}
+.cmp th,.cmp td{border-bottom:1px solid var(--line2);padding:6px 9px;text-align:left;white-space:nowrap;}
+.cmp th{background:#201d17;color:var(--ink2);font-weight:600;font-size:11.5px;position:sticky;top:0;}
+.cmp td:first-child,.cmp th:first-child{color:var(--mute);}
+.cmp td{color:var(--ink);}
+.cmp tr:hover td{background:#1e1b16;}
+
+/* ── 백테스트 결과 ─────────────────────────────────── */
+.btkpi{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px;}
+.btkpi div{flex:1;min-width:120px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;}
+.btkpi .l{font-size:10.5px;color:var(--mute);}
+.btkpi .v{font-size:19px;font-weight:700;color:var(--ink);letter-spacing:-.02em;}
+.btkpi .s{font-size:10px;color:var(--mute);}
+.logcard{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:11px 13px;margin-bottom:8px;}
+.logcard .t{font-size:12px;color:var(--ink2);font-weight:600;}
+.logcard ul{margin:6px 0 0 16px;padding:0;font-size:11.5px;color:var(--ink);}
+.logcard li{margin:2px 0;}
+.logcard li em{font-style:normal;color:var(--mute);}
+
+@media (max-width:640px){
+  .block-container{padding-top:.6rem;padding-left:.7rem;padding-right:.7rem;}
+  .phead h1{font-size:20px;}
+  div[data-testid="stPills"] button{font-size:12.4px !important;padding:5px 11px !important;}
+  .btkpi div{min-width:calc(50% - 8px);}
+}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -433,13 +540,37 @@ def load_bundle(path: str, mtime: float):
             "d3": int(dots[3]) if len(dots) > 3 else 0,
             "d4": int(dots[4]) if len(dots) > 4 else 0,
             "bigt": s.get("bigt") or "", "globt": s.get("globt") or "",
+            # ---- 확장 지표(전부 없어도 되는 값)
+            "mrk": s.get("mrk"), "mpc": s.get("mpc"), "tv20": s.get("tv20"),
+            "adr": s.get("adr"), "h52d": s.get("h52d"), "l52u": s.get("l52u"),
+            "l52r": s.get("l52r"), "rs1": s.get("rs1"), "rs3": s.get("rs3"),
+            "rs6": s.get("rs6"), "rs12": s.get("rs12"),
+            "rsp1": s.get("rsp1"), "rsp3": s.get("rsp3"), "rsp6": s.get("rsp6"),
+            "rsp12": s.get("rsp12"),
+            "qrev": s.get("qrev"), "qop": s.get("qop"), "qni": s.get("qni"),
+            "arev": s.get("arev"), "aop": s.get("aop"), "ani": s.get("ani"),
+            "qopm": s.get("qopm"), "aopm": s.get("aopm"), "roe": s.get("roe"),
+            "ild": s.get("ild") or "", "nbar": s.get("nbar"),
         })
     df = pd.DataFrame(recs)
     if df.empty:
         return {"error": "스냅샷에 종목이 없습니다."}
     for col in ("price", "pct", "tval", "mcap", "ma20", "ma50", "ma150", "ma200",
-                "c2x", "fsum", "osum", "rev", "op", "sc", "c1d"):
+                "c2x", "fsum", "osum", "rev", "op", "sc", "c1d",
+                "mrk", "mpc", "tv20", "adr", "h52d", "l52u", "l52r",
+                "rs1", "rs3", "rs6", "rs12", "rsp1", "rsp3", "rsp6", "rsp12",
+                "qrev", "qop", "qni", "arev", "aop", "ani", "qopm", "aopm",
+                "roe", "nbar"):
         df[col] = pd.to_numeric(df[col], errors="coerce")
+    df["mcap_eok"] = df["mcap"] / 1e8
+    # 상장 연수 — 월봉 첫 봉(추정). 3년 이하면 ‘신규 상장’으로 본다.
+    asof_txt = str(raw.get("asof") or "")
+    try:
+        asof_dt = pd.to_datetime(asof_txt)
+    except Exception:
+        asof_dt = pd.Timestamp(now_kst().date())
+    ild = pd.to_datetime(df["ild"].replace("", pd.NA), format="%Y%m%d", errors="coerce")
+    df["ily"] = (asof_dt - ild).dt.days / 365.25
     df = df.sort_values(["sc", "pct"], ascending=[False, False]).reset_index(drop=True)
 
     sec = pd.DataFrame(raw.get("sectors") or [])
@@ -607,7 +738,9 @@ def load_user_state():
 def save_user_state():
     ss = st.session_state
     data = {"watch": ss.get("watch", []), "notes": ss.get("notes", {}),
-            "combos": ss.get("combos", []), "memo": ss.get("memo", "")}
+            "combos": ss.get("combos", []), "memo": ss.get("memo", ""),
+            "combos2": ss.get("combos2", []), "combo_log": ss.get("combo_log", []),
+            "F2": ss.get("F2", default_f2())}
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
         tmp = USER_STATE + ".tmp"
@@ -622,17 +755,25 @@ def init_state():
     ss = st.session_state
     u = load_user_state()
     ss.setdefault("nav", "시장")
+    ss.setdefault("nav_sub", NAV_SUB[0])
+    ss.setdefault("cond_open", True)
     ss.setdefault("watch", u.get("watch") or [PIN_CODE])
     ss.setdefault("notes", u.get("notes") or {})
     ss.setdefault("combos", u.get("combos") or [])
+    ss.setdefault("combos2", u.get("combos2") or [])
+    ss.setdefault("combo_log", u.get("combo_log") or [])
     ss.setdefault("memo", u.get("memo") or "")
     ss.setdefault("F", default_filters())
+    ss.setdefault("F2", u.get("F2") or default_f2())
+    if "c_univ" not in ss:
+        push_conditions(ss.get("F2") or default_f2())
     ss.setdefault("live", {})
     ss.setdefault("live_at", 0)
     ss.setdefault("live_nonce", 0)
     ss.setdefault("book_code", PIN_CODE)
     ss.setdefault("flash", None)
     ss.setdefault("bt", {})
+    ss.setdefault("bt2", {})
     ss.setdefault("table_pick", None)
     ss.setdefault("detail_code", None)
     ss.setdefault("detail_dismissed", False)
@@ -643,11 +784,126 @@ def default_filters():
             "sec": [], "e": [], "q": "", "min": 0, "sort": "점수 높은 순", "n": 100}
 
 
+def default_f2():
+    """세부 조건(사이드바 · 스크리너 » 조건)의 기본값 — 커스텀 = 전부 꺼짐."""
+    return {
+        "univ": "전체",
+        "mcap_on": False, "mcap_min": 3000.0, "mcap_max": 0.0,
+        "mpc_on": False, "mpc_max": 20.0,
+        "mrank_on": False, "mrank_min": 1, "mrank_max": 100,
+        "tv20_on": False, "tv20_min": 50.0, "tv20_max": 0.0,
+        "adr_on": False, "adr_min": 0.0, "adr_max": 7.0,
+        "h52_on": False, "h52_min": -25.0, "h52_max": 0.0,
+        "l52_on": False, "l52_min": 50.0,
+        "l52r_on": False, "l52r_max": 20.0,
+        "rs1_min": 0.0, "rs3_min": 0.0, "rs6_min": 0.0, "rs12_min": 0.0,
+        "qrev_on": False, "qrev_min": 20.0, "qop_on": False, "qop_min": 20.0,
+        "qni_on": False, "qni_min": 20.0,
+        "arev_on": False, "arev_min": 20.0, "aop_on": False, "aop_min": 20.0,
+        "ani_on": False, "ani_min": 20.0,
+        "qopm_on": False, "qopm_min": 10.0, "aopm_on": False, "aopm_min": 10.0,
+        "roe_on": False, "roe_min": 10.0,
+        "sort": "점수 높은 순", "n": 50,
+    }
+
+
+F2_KEYS = list(default_f2().keys())
+
+
+def _g(v):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return "-"
+    if abs(v) >= 1000 or v == int(v):
+        return f"{v:,.0f}"
+    return f"{v:g}"
+
+
+def _f_range(f, key, on_key=None, unit=""):
+    if not f.get(on_key or (key + "_on")):
+        return "-"
+    lo, hi = f.get(key + "_min"), f.get(key + "_max")
+    if hi in (None, 0, 0.0):
+        return f"{_g(lo)} 이상{unit}"
+    return f"{_g(lo)} ~ {_g(hi)}{unit}"
+
+
+def _f_min(f, key, fmt="{v} 이상"):
+    if not f.get(key + "_on"):
+        return "-"
+    return fmt.format(v=_g(f.get(key + "_min")))
+
+
+def _f_max(f, key, fmt="{v} 이하"):
+    if not f.get(key + "_on"):
+        return "-"
+    return fmt.format(v=_g(f.get(key + "_max")))
+
+
+def _f_rs(f, key):
+    v = f.get(key) or 0
+    return "-" if not v else f"상위 {_g(100 - float(v))}% 이내"
+
+
+def cond_rows():
+    """비교표 · 요약에 쓰는 항목 순서."""
+    return [
+        ("대상", lambda f: f.get("univ") or "전체"),
+        ("시가총액(억원)", lambda f: _f_range(f, "mcap")),
+        ("시가총액 상위 %", lambda f: _f_max(f, "mpc", "상위 {v}% 이내")),
+        ("시가총액 순위", lambda f: _f_range(f, "mrank")),
+        ("거래대금 조건(20일 평균, 억원)", lambda f: _f_range(f, "tv20")),
+        ("20일 ADR %", lambda f: _f_range(f, "adr")),
+        ("52주 고가 대비 %", lambda f: _f_range(f, "h52")),
+        ("52주 저가 대비 상승률 %", lambda f: _f_min(f, "l52")),
+        ("52주 저가 대비 상승률 상위 %", lambda f: _f_max(f, "l52r", "상위 {v}% 이내")),
+        ("RS 1개월 백분위", lambda f: _f_rs(f, "rs1_min")),
+        ("RS 3개월 백분위", lambda f: _f_rs(f, "rs3_min")),
+        ("RS 6개월 백분위", lambda f: _f_rs(f, "rs6_min")),
+        ("RS 12개월 백분위", lambda f: _f_rs(f, "rs12_min")),
+        ("분기 매출 증가율 %", lambda f: _f_min(f, "qrev")),
+        ("분기 영업이익 증가율 %", lambda f: _f_min(f, "qop")),
+        ("분기 순이익 증가율 %", lambda f: _f_min(f, "qni")),
+        ("1년 매출 증가율 %", lambda f: _f_min(f, "arev")),
+        ("1년 영업이익 증가율 %", lambda f: _f_min(f, "aop")),
+        ("1년 순이익 증가율 %", lambda f: _f_min(f, "ani")),
+        ("분기 OPM %", lambda f: _f_min(f, "qopm")),
+        ("연간 OPM %", lambda f: _f_min(f, "aopm")),
+        ("ROE %", lambda f: _f_min(f, "roe")),
+        ("정렬", lambda f: f.get("sort") or "점수 높은 순"),
+        ("최대 종목 수", lambda f: str(int(f.get("n") or 0))),
+    ]
+
+
+def preset_of(f2):
+    """지금 조건이 어느 프리셋과 같은지."""
+    for name, pv in PRESETS.items():
+        if all(f2.get(k) == v for k, v in pv.items()):
+            return name
+    return "커스텀"
+
+
+def push_conditions(f2):
+    """F2 값을 위젯 상태에 밀어넣는다(위젯이 만들어지기 전에만 호출)."""
+    ss = st.session_state
+    base = default_f2()
+    base.update(f2 or {})
+    for k, v in base.items():
+        ss["c_" + k] = v
+    ss["F2"] = base
+
+
 def apply_pending():
     """위젯이 만들어진 뒤에는 값을 못 바꾸므로, 다음 실행 맨 앞에서 적용한다."""
     ss = st.session_state
     if "_pending_nav" in ss:
-        ss["nav"] = ss.pop("_pending_nav")
+        nav = ss.pop("_pending_nav")
+        ss["nav"] = nav
+        ss["nav_pill"] = nav
+    if "_pending_sub" in ss:
+        ss["nav_sub"] = ss.pop("_pending_sub")
+        ss["sub_pill"] = ss["nav_sub"]
     pf = ss.pop("_pending_filters", None)
     if pf is not None:
         ss["f_c"] = [C_INV[k] for k in pf.get("c", []) if k in C_INV]
@@ -665,15 +921,23 @@ def apply_pending():
     pc = ss.pop("_pending_code", None)
     if pc:
         ss["book_code"] = pc
+    pf2 = ss.pop("_pending_f2", None)
+    if pf2 is not None:
+        push_conditions(pf2)
 
 
-def navigate(page: str, code: str | None = None, filters: dict | None = None):
+def navigate(page: str, code: str | None = None, filters: dict | None = None,
+             sub: str | None = None, f2: dict | None = None):
     ss = st.session_state
     ss["_pending_nav"] = page
     if code:
         ss["_pending_code"] = code
     if filters is not None:
         ss["_pending_filters"] = filters
+    if sub:
+        ss["_pending_sub"] = sub
+    if f2 is not None:
+        ss["_pending_f2"] = dict(f2)
     st.rerun()
 
 
@@ -757,9 +1021,66 @@ def stage_masks(df: pd.DataFrame, F: dict):
     return masks
 
 
-def apply_filters(df: pd.DataFrame, F: dict):
+def _rng_mask(s, lo, hi, allow_zero_max=True):
+    m = s.notna()
+    if lo is not None:
+        m &= s >= float(lo)
+    if hi not in (None, 0, 0.0) or (hi == 0 and not allow_zero_max):
+        m &= s <= float(hi)
+    return m
+
+
+def detail_mask(df: pd.DataFrame, F2: dict):
+    """세부 조건(대상·규모·가격·실적·우량성) 마스크."""
+    m = pd.Series(True, index=df.index)
+    if not F2:
+        return m
+    if (F2.get("univ") or "전체") == "신규":
+        m &= df["ily"].notna() & (df["ily"] <= 3)
+
+    # 규모
+    if F2.get("mcap_on"):
+        m &= _rng_mask(df["mcap_eok"], F2.get("mcap_min"), F2.get("mcap_max"))
+    if F2.get("mpc_on"):
+        m &= df["mpc"].notna() & (df["mpc"] <= float(F2.get("mpc_max") or 0))
+    if F2.get("mrank_on"):
+        lo, hi = F2.get("mrank_min"), F2.get("mrank_max")
+        m &= df["mrk"].notna()
+        if lo is not None:
+            m &= df["mrk"] >= float(lo)
+        if hi:
+            m &= df["mrk"] <= float(hi)
+    if F2.get("tv20_on"):
+        m &= _rng_mask(df["tv20"], F2.get("tv20_min"), F2.get("tv20_max"))
+
+    # 가격(Price Action)
+    if F2.get("adr_on"):
+        m &= _rng_mask(df["adr"], F2.get("adr_min"), F2.get("adr_max"))
+    if F2.get("h52_on"):
+        m &= _rng_mask(df["h52d"], F2.get("h52_min"), F2.get("h52_max"), allow_zero_max=False)
+    if F2.get("l52_on"):
+        m &= df["l52u"].notna() & (df["l52u"] >= float(F2.get("l52_min") or 0))
+    if F2.get("l52r_on"):
+        m &= df["l52r"].notna() & (df["l52r"] <= float(F2.get("l52r_max") or 0))
+    for lab in ("1", "3", "6", "12"):
+        v = F2.get("rs%s_min" % lab) or 0
+        if v:
+            m &= df["rsp" + lab].notna() & (df["rsp" + lab] >= float(v))
+
+    # 실적 · 우량성
+    for key, col in (("qrev", "qrev"), ("qop", "qop"), ("qni", "qni"),
+                     ("arev", "arev"), ("aop", "aop"), ("ani", "ani"),
+                     ("qopm", "qopm"), ("aopm", "aopm"), ("roe", "roe")):
+        if F2.get(key + "_on"):
+            m &= df[col].notna() & (df[col] >= float(F2.get(key + "_min") or 0))
+    return m
+
+
+def apply_filters(df: pd.DataFrame, F: dict, F2: dict | None = None):
     masks = stage_masks(df, F)
     m = masks[-1].copy()
+    if F2:
+        m &= detail_mask(df, F2)
     q = (F.get("q") or "").strip()
     if q:
         m &= df["name"].str.contains(q, case=False, na=False) | df["code"].str.contains(q, na=False)
@@ -767,7 +1088,8 @@ def apply_filters(df: pd.DataFrame, F: dict):
     if mn > 0:
         m &= df["sc"] >= mn
     out = df[m].copy()
-    key, asc = SORTS.get(F.get("sort") or "점수 높은 순", SORTS["점수 높은 순"])
+    sort_name = (F2 or {}).get("sort") or F.get("sort") or "점수 높은 순"
+    key, asc = SORTS.get(sort_name, SORTS["점수 높은 순"])
     cols = [k for k in key if k in out.columns]
     if cols:
         out = out.sort_values(cols, ascending=asc).reset_index(drop=True)
@@ -775,8 +1097,25 @@ def apply_filters(df: pd.DataFrame, F: dict):
     return out, [int(x.sum()) for x in masks]
 
 
-def filter_summary(F: dict):
+def filter_summary(F: dict, F2: dict | None = None):
     parts = []
+    if F2:
+        name = preset_of(F2)
+        if name != "커스텀":
+            parts.append(name)
+        if (F2.get("univ") or "전체") == "신규":
+            parts.append("신규 상장(3년)")
+        extra = []
+        for lab, fn in cond_rows():
+            if lab in ("대상", "정렬", "최대 종목 수"):
+                continue
+            v = fn(F2)
+            if v != "-":
+                extra.append("%s %s" % (lab, v))
+        if extra and name == "커스텀":
+            parts.append(" · ".join(extra[:4]) + (" 외 %d" % (len(extra) - 4) if len(extra) > 4 else ""))
+        elif extra:
+            parts.append("%d개 세부조건" % len(extra))
     short_c = {"c1": "강한 돌파", "c2": "신고가", "c3": "정배열"}
     if F.get("c"):
         parts.append("차 " + "+".join(short_c.get(k, k) for k in F["c"])
@@ -800,11 +1139,233 @@ def filter_summary(F: dict):
     return " · ".join(parts) if parts else "조건 없음 (전 종목)"
 
 
+# ================================================================ 세부 조건 패널
+SECTION_STYLE = "font-size:12px;font-weight:700;color:%s;margin:12px 0 2px" % BRASS
+
+
+def _rng_row(label, key, step=1.0, fmt="%.2f", help=None, min_help=None, max_help=None):
+    """체크박스 + 최소/최대 입력 한 줄."""
+    ss = st.session_state
+    on = bool(ss.get("c_" + key + "_on", False))
+    c = st.columns([2.15, 1, 1])
+    with c[0]:
+        st.checkbox(label, key="c_" + key + "_on", help=help)
+    with c[1]:
+        st.number_input("최소", key="c_" + key + "_min", step=step, format=fmt,
+                        label_visibility="collapsed", disabled=not on, help=min_help)
+    with c[2]:
+        st.number_input("최대", key="c_" + key + "_max", step=step, format=fmt,
+                        label_visibility="collapsed", disabled=not on,
+                        help=max_help or "0 = 제한 없음")
+
+
+def _one_row(label, key, step=1.0, fmt="%.2f", help=None, kind="min"):
+    """체크박스 + 입력 하나 (이상 / 이하)."""
+    ss = st.session_state
+    on = bool(ss.get("c_" + key + "_on", False))
+    c = st.columns([2.15, 1, 1])
+    with c[0]:
+        st.checkbox(label, key="c_" + key + "_on", help=help)
+    with (c[1] if kind == "min" else c[2]):
+        st.number_input("값", key="c_" + key + ("_min" if kind == "min" else "_max"),
+                        step=step, format=fmt, label_visibility="collapsed",
+                        disabled=not on)
+
+
+def read_conditions():
+    base = default_f2()
+    out = {}
+    for k in F2_KEYS:
+        v = st.session_state.get("c_" + k, base[k])
+        out[k] = v if v is not None else base[k]
+    out["n"] = int(out.get("n") or 50)
+    return out
+
+
+def diff_conditions(old: dict, new: dict):
+    rows = []
+    for lab, fn in cond_rows():
+        try:
+            a, b = fn(old), fn(new)
+        except Exception:
+            continue
+        if a != b:
+            rows.append([lab, a or "-", b or "-"])
+    return rows
+
+
+def save_combo(name: str, f2: dict):
+    ss = st.session_state
+    name = (name or "").strip()
+    if not name:
+        flash("조합 이름을 먼저 적어 주세요.", "warn")
+        return False
+    combos = list(ss.get("combos2") or [])
+    prev = next((c for c in combos if c.get("name") == name), None)
+    changes = diff_conditions(prev.get("f2") or {}, f2) if prev else []
+    rec = {"id": int(time.time() * 1000), "name": name,
+           "at": now_kst().strftime("%m/%d %H:%M"), "f2": dict(f2)}
+    combos = [c for c in combos if c.get("name") != name] + [rec]
+    ss["combos2"] = combos[-20:]
+    log = list(ss.get("combo_log") or [])
+    log.insert(0, {"id": rec["id"], "at": rec["at"], "name": name,
+                   "changes": changes, "f2": dict(f2),
+                   "is_new": prev is None})
+    ss["combo_log"] = log[:60]
+    save_user_state()
+    flash(("‘%s’ 조합을 저장했습니다" % name) +
+          (" — %d개 항목 변경" % len(changes) if changes else ""), "ok")
+    return True
+
+
+def condition_panel(bundle=None, inline=False):
+    """세부 조건 — 사이드바와 스크리너 » 조건에서 같은 위젯을 쓴다."""
+    ss = st.session_state
+    F2 = ss.get("F2") or default_f2()
+    cur_preset = preset_of(F2)
+
+    st.markdown(
+        '<div class="condhead"><b>조건</b>'
+        '<span>바꾼 뒤 <b style="color:%s">[적용]</b>을 눌러야 반영됩니다</span></div>' % UP,
+        unsafe_allow_html=True)
+    st.markdown(
+        '<div style="font-size:10.5px;color:%s;line-height:1.5;margin-bottom:6px">'
+        '대상: KOSPI+KOSDAQ 보통주 (우선주·스팩·리츠·선박펀드형 종목 제외)</div>' % MUTE,
+        unsafe_allow_html=True)
+
+    # ---- 프리셋 조합 버튼
+    for i in range(0, len(PRESET_NAMES), 2):
+        cols = st.columns(2)
+        for j, name in enumerate(PRESET_NAMES[i:i + 2]):
+            with cols[j]:
+                active = (name == cur_preset)
+                if st.button(name, key="preset_%d" % (i + j), width="stretch",
+                             help=PRESET_DESC.get(name, ""),
+                             type="primary" if active else "secondary"):
+                    if name == "커스텀":
+                        new = default_f2()
+                    else:
+                        new = default_f2()
+                        new.update(PRESETS[name])
+                    new["sort"] = F2.get("sort") or new["sort"]
+                    new["n"] = int(F2.get("n") or new["n"])
+                    push_conditions(new)
+                    flash("%s 조건을 채웠습니다 — [적용]을 누르세요." % name, "info")
+                    st.rerun()
+
+    # ---- 대상
+    st.markdown('<div class="condsect">대상</div>', unsafe_allow_html=True)
+    st.radio("대상", ["전체", "신규"], key="c_univ", horizontal=True,
+             format_func=lambda v: "전체" if v == "전체" else "신규 상장 (상장 3년 안)",
+             label_visibility="collapsed")
+
+    # ---- 규모
+    st.markdown('<div class="condsect">규모</div>', unsafe_allow_html=True)
+    _rng_row("시가총액(억원)", "mcap", step=500.0, fmt="%.0f",
+             help="시가총액을 억원 단위로. 최대 0 = 제한 없음")
+    _one_row("시가총액 상위 %", "mpc", step=1.0, fmt="%.1f", kind="max",
+             help="시가총액 순위를 상위 %로. 예) 20 = 상위 20% 이내")
+    _rng_row("시가총액 순위", "mrank", step=10.0, fmt="%.0f",
+             help="1 = 시가총액 1위. 예) 1 ~ 100")
+    with st.expander("거래대금 조건 (20일 평균)", expanded=False):
+        _rng_row("20일 평균 거래대금(억원)", "tv20", step=10.0, fmt="%.0f",
+                 help="최근 20거래일 평균 거래대금(종가×거래량)")
+
+    # ---- 가격
+    st.markdown('<div class="condsect">가격 (Price Action)</div>', unsafe_allow_html=True)
+    _rng_row("20일 ADR %", "adr", step=0.5, fmt="%.1f",
+             help="최근 20일 (고가-저가)/종가 평균 = 하루 변동폭")
+    _rng_row("52주 고가 대비 %", "h52", step=1.0, fmt="%.1f",
+             help="0 = 52주 신고가, -25 = 고점에서 25% 아래")
+    _one_row("52주 저가 대비 상승률 %", "l52", step=10.0, fmt="%.0f", kind="min",
+             help="52주 저가보다 얼마나 올랐는지 (예: 50 = 저점 대비 +50% 이상)")
+    _one_row("52주 저가 대비 상승률 상위 %", "l52r", step=1.0, fmt="%.1f", kind="max",
+             help="전 종목 중 저가 대비 상승률 순위 상위 % 이내")
+    with st.expander("RS 조건 (1·3·6·12개월)", expanded=False):
+        st.caption("상대강도 백분위 — 100 = 전 종목 중 가장 강함. 0 = 조건 없음")
+        c = st.columns(4)
+        for i, (lab, key) in enumerate((("1개월", "rs1_min"), ("3개월", "rs3_min"),
+                                        ("6개월", "rs6_min"), ("12개월", "rs12_min"))):
+            with c[i]:
+                st.number_input(lab, key="c_" + key, min_value=0.0, max_value=100.0,
+                                step=5.0, format="%.0f")
+
+    # ---- 실적 · 우량성
+    st.markdown('<div class="condsect">실적 · 우량성</div>', unsafe_allow_html=True)
+    with st.expander("분기 실적 조건 (매출·영업이익·순이익)", expanded=False):
+        st.caption("전년 동기 대비 증가율 %. 체크한 항목만 봅니다.")
+        _one_row("매출 YoY % 이상", "qrev", step=5.0, fmt="%.1f", kind="min")
+        _one_row("영업이익 YoY % 이상", "qop", step=5.0, fmt="%.1f", kind="min")
+        _one_row("순이익 YoY % 이상", "qni", step=5.0, fmt="%.1f", kind="min")
+    with st.expander("연간 실적 조건 (최근 회계연도)", expanded=False):
+        st.caption("최근 확정 회계연도 vs 전년 — 네이버 연간 실적 기준")
+        _one_row("매출 YoY % 이상", "arev", step=5.0, fmt="%.1f", kind="min")
+        _one_row("영업이익 YoY % 이상", "aop", step=5.0, fmt="%.1f", kind="min")
+        _one_row("순이익 YoY % 이상", "ani", step=5.0, fmt="%.1f", kind="min")
+    with st.expander("우량성 조건 (OPM·ROE)", expanded=False):
+        _one_row("분기 OPM % 이상", "qopm", step=1.0, fmt="%.1f", kind="min",
+                 help="최근 분기 영업이익률")
+        _one_row("연간 OPM % 이상", "aopm", step=1.0, fmt="%.1f", kind="min",
+                 help="최근 회계연도 영업이익률")
+        _one_row("ROE % 이상", "roe", step=1.0, fmt="%.1f", kind="min",
+                 help="EPS / BPS (최근 12개월)")
+
+    # ---- 표시
+    st.markdown('<div class="condsect">표시</div>', unsafe_allow_html=True)
+    c1, c2 = st.columns([1.6, 1])
+    with c1:
+        st.selectbox("정렬 기준", list(SORTS.keys()), key="c_sort")
+    with c2:
+        st.number_input("최대 종목 수", key="c_n", min_value=1, max_value=2000, step=10,
+                        format="%d")
+    if st.button("적용", type="primary", width="stretch"):
+        new = read_conditions()
+        ss["F2"] = new
+        ss["_pending_filters"] = dict(ss.get("F") or default_filters())
+        flash("조건을 적용했습니다.", "ok")
+        st.rerun()
+    st.markdown(
+        '<div class="cond-note">조건·표시를 바꾼 뒤 ‘적용’을 누르면 반영됩니다.<br>'
+        '과거 백테스트는 조건을 고른 뒤 ‘과거 백테스트 실행’을 누릅니다.</div>',
+        unsafe_allow_html=True)
+
+    # ---- 조합 버튼 저장
+    with st.expander("⚙ 조합 버튼 저장", expanded=False):
+        st.caption("지금 조건을 버튼으로 저장합니다. 조합 히스토리에서 언제든 되살릴 수 있습니다.")
+        name = st.text_input("조합 이름", key="c_combo_name", placeholder="예) 대형 성장+실적")
+        if st.button("이 이름으로 저장", width="stretch", key="c_combo_save"):
+            if save_combo(name, read_conditions()):
+                st.rerun()
+
+
+# ================================================================ 상단 탭
+
+def topnav():
+    ss = st.session_state
+    cur = ss.get("nav") or "시장"
+    st.markdown('<div class="topnav">', unsafe_allow_html=True)
+    kw = {} if "nav_pill" in ss else {"default": cur}
+    picked = st.pills("이동", NAV, key="nav_pill", selection_mode="single",
+                      format_func=lambda v: "%s %s" % (NAV_ICON.get(v, ""), v),
+                      label_visibility="collapsed", **kw)
+    st.markdown('</div>', unsafe_allow_html=True)
+    if picked and picked != cur:
+        ss["nav"] = picked
+        if picked == "스크리너":
+            ss["nav_sub"] = ss.get("nav_sub") or NAV_SUB[0]
+        st.rerun()
+
+
 # ================================================================ 표시용 데이터
 DOT_CHARS = ["차", "수", "재", "시", "실"]
 
 
 def table_frame(df: pd.DataFrame):
+    def col(name, default=None):
+        if name in df.columns:
+            return df[name]
+        return pd.Series([default] * len(df), index=df.index)
+
     out = pd.DataFrame({
         "순위": df["rank"] if "rank" in df.columns else range(1, len(df) + 1),
         "종목명": df["name"], "코드": df["code"], "업종": df["sector"],
@@ -814,8 +1375,16 @@ def table_frame(df: pd.DataFrame):
         "재": df["d2"].map({1: "●", 0: ""}),
         "시": df["d3"].map({1: "●", 0: ""}),
         "실": df["d4"].map({1: "●", 0: ""}),
-        "거래대금(억)": df["tval"], "외국인5일(주)": df["fsum"],
-        "매출YoY": df["rev"], "영업익YoY": df["op"], "전고점대비": df["c2x"],
+        "시총(억)": (df["mcap"] / 1e8).round(0),
+        "시총순위": col("mrk"),
+        "거래대금20(억)": col("tv20", df["tval"]),
+        "ADR20(%)": col("adr"),
+        "52주고가(%)": col("h52d"),
+        "52주저가상승(%)": col("l52u"),
+        "RS12(%)": col("rs12"),
+        "RS12백분위": col("rsp12"),
+        "분기OPM(%)": col("qopm"),
+        "ROE(%)": col("roe"),
     })
     return out
 
@@ -823,8 +1392,11 @@ def table_frame(df: pd.DataFrame):
 def style_table(df: pd.DataFrame):
     fmt = {
         "순위": "{:.0f}", "현재가": "{:,.0f}", "점수": "{:.0f}",
-        "거래대금(억)": "{:,.1f}", "외국인5일(주)": "{:,.0f}",
-        "매출YoY": "{:+.1f}", "영업익YoY": "{:+.1f}", "전고점대비": "{:+.1f}",
+        "시총(억)": "{:,.0f}", "시총순위": "{:,.0f}",
+        "거래대금20(억)": "{:,.1f}",
+        "ADR20(%)": "{:.1f}", "52주고가(%)": "{:+.1f}", "52주저가상승(%)": "{:+.1f}",
+        "RS12(%)": "{:+.1f}", "RS12백분위": "{:.0f}",
+        "분기OPM(%)": "{:.1f}", "ROE(%)": "{:+.1f}",
     }
 
     def _sign(v):
@@ -845,7 +1417,7 @@ def style_table(df: pd.DataFrame):
         return f"color:{BRASS};font-weight:700" if v >= 3 else f"color:{INK2}"
 
     sty = df.style.format(fmt, na_rep="—")
-    sty = sty.map(_sign, subset=["등락률", "매출YoY", "영업익YoY"])
+    sty = sty.map(_sign, subset=["등락률", "52주고가(%)", "RS12(%)", "ROE(%)"])
     sty = sty.map(_score, subset=["점수"])
     sty = sty.set_properties(**{"font-size": "12px"})
     return sty
@@ -853,12 +1425,17 @@ def style_table(df: pd.DataFrame):
 
 def youtube_cols():
     return ["순위", "종목명", "코드", "업종", "현재가", "등락률", "점수",
-            "차", "수", "재", "시", "실", "거래대금(억)", "외국인5일(주)",
-            "매출YoY", "영업익YoY", "전고점대비"]
+            "차", "수", "재", "시", "실", "시총(억)", "거래대금20(억)",
+            "ADR20(%)", "52주고가(%)", "52주저가상승(%)", "RS12백분위",
+            "분기OPM(%)", "ROE(%)"]
 
 
 def export_frame(df: pd.DataFrame):
     yn = {1: "O", 0: ""}
+
+    def col(name):
+        return df[name] if name in df.columns else pd.Series([None] * len(df), index=df.index)
+
     out = pd.DataFrame({
         "종목명": df["name"], "코드": df["code"], "시장": df["market"], "업종": df["sector"],
         "현재가": df["price"], "등락률(%)": df["pct"], "총점": df["sc"],
@@ -867,7 +1444,19 @@ def export_frame(df: pd.DataFrame):
         "외국인5일(주)": df["fsum"], "기관5일(주)": df["osum"],
         "매출YoY(%)": df["rev"], "영업이익YoY(%)": df["op"], "흑자전환": df["turn"].map(yn),
         "200일선돌파(일전)": df["c1d"], "전고점대비(%)": df["c2x"],
-        "거래대금(억)": df["tval"], "시가총액(억)": (df["mcap"] / 1e8).round(0),
+        "시가총액(억)": (df["mcap"] / 1e8).round(0),
+        "시가총액순위": col("mrk"), "시가총액상위(%)": col("mpc"),
+        "거래대금20(억)": col("tv20"), "ADR20(%)": col("adr"),
+        "52주고가대비(%)": col("h52d"), "52주저가대비상승(%)": col("l52u"),
+        "52주저가상승상위(%)": col("l52r"),
+        "RS1M(%)": col("rs1"), "RS3M(%)": col("rs3"), "RS6M(%)": col("rs6"),
+        "RS12M(%)": col("rs12"), "RS12백분위": col("rsp12"),
+        "분기매출YoY(%)": col("qrev"), "분기영업익YoY(%)": col("qop"),
+        "분기순익YoY(%)": col("qni"),
+        "1년매출YoY(%)": col("arev"), "1년영업익YoY(%)": col("aop"),
+        "1년순익YoY(%)": col("ani"),
+        "분기OPM(%)": col("qopm"), "연간OPM(%)": col("aopm"), "ROE(%)": col("roe"),
+        "상장일(추정)": df["ild"],
     })
     return out
 
@@ -1048,11 +1637,6 @@ def sidebar(bundle):
             '<div class="bs">차 · 수 · 재 · 시 · 실</div></div></div>',
             unsafe_allow_html=True)
 
-        st.radio("이동", NAV, key="nav", format_func=lambda x: f"{NAV_ICON[x]}  {x}",
-                 label_visibility="collapsed")
-
-        st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-
         asof = bundle.get("asof") or "—"
         gen = bundle.get("generated") or 0
         gen_txt = datetime.fromtimestamp(gen, KST).strftime("%m.%d %H:%M") if gen else "—"
@@ -1070,9 +1654,23 @@ def sidebar(bundle):
                      help="지수·관심종목·상위 종목의 현재가를 네이버에서 다시 받아옵니다."):
             do_live_refresh(bundle)
 
+        st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+
+        # 세부 조건은 사이드바에 — 스크리너 화면에서는 상단 ‘» 조건’으로 같은 패널을 연다.
+        show_inline = (ss.get("nav") == "스크리너" and ss.get("cond_open"))
+        if show_inline:
+            st.markdown(
+                '<div class="combo" style="padding:10px 12px">'
+                '<div class="ch"><b>조건</b><em>스크리너</em></div>'
+                '<div class="cs">세부 조건 패널은 오른쪽 화면 위쪽에 있습니다.<br>'
+                '‘» 조건 닫기’를 누르면 이곳에서 다시 만질 수 있습니다.</div></div>',
+                unsafe_allow_html=True)
+        else:
+            condition_panel(bundle)
+
         st.markdown(
             '<div style="font-size:10px;color:#8c8474;line-height:1.55;margin-top:10px">'
-            '평일 장 마감 뒤 GitHub Actions가 전종목을 다시 스캔합니다.<br>'
+            '평일 장 마감 뒤 전종목을 다시 스캔합니다.<br>'
             '차트·수급·실적은 네이버 증권 공개 데이터 기준입니다.</div>',
             unsafe_allow_html=True)
 
@@ -1211,7 +1809,7 @@ def page_market(bundle):
                 if st.button(f"▲ {row['n']}  {row['avg']:+.2f}%", key=f"hotsec_{i}",
                              width="stretch"):
                     F = dict(default_filters(), sec=[row["n"]], sort="점수 높은 순")
-                    navigate("스크리너", filters=F)
+                    navigate("스크리너", filters=F, sub="오늘 종목")
 
     cc1, cc2 = st.columns([1.05, 1.35])
     with cc1:
@@ -1235,7 +1833,7 @@ def page_market(bundle):
             picked = None
         if picked:
             if st.button(f"‘{picked}’ 업종으로 스크리너 열기", width="stretch", type="primary"):
-                navigate("스크리너", filters=dict(default_filters(), sec=[picked]))
+                navigate("스크리너", filters=dict(default_filters(), sec=[picked]), sub="오늘 종목")
 
     with st.expander("국면 6단계 판정 기준", expanded=False):
         st.markdown(
@@ -1312,11 +1910,9 @@ def sync_filters_from_widgets():
     return F
 
 
-def page_screener(bundle):
+def ensure_filter_widgets():
+    """f_* 위젯 기본값을 F에서 채운다(화면을 그리지 않아도 동작)."""
     ss = st.session_state
-    df = bundle["stocks"]
-
-    # 위젯 기본값 — 세션에 없을 때만 F에서 채운다
     F0 = ss.get("F") or default_filters()
     if "f_c" not in ss:
         ss["f_c"] = [C_INV[k] for k in F0["c"] if k in C_INV]
@@ -1332,20 +1928,15 @@ def page_screener(bundle):
         ss["f_sort"] = F0["sort"]
         ss["f_n"] = int(F0["n"])
 
-    st.markdown(
-        f'<div class="phead"><h1>스크리너</h1>'
-        f'<span class="psub">차 → 수 → 재 → 시 → 실, 위에서부터 한 단계씩 거릅니다</span>'
-        f'<span class="sp"></span>'
-        f'<span class="tag">기준일 <b>{esc(bundle.get("asof"))}</b></span>'
-        f'<span class="tag">전체 <b>{f_int(len(df))}</b>종목</span></div>',
-        unsafe_allow_html=True)
 
-    live_line(bundle)
-
+def stage_panel(bundle):
+    """차 → 수 → 재 → 시 → 실 — 기존 5대 조건. 세부 조건과 함께 걸린다."""
+    ss = st.session_state
     with st.container(border=True):
         st.markdown(
             f'<div style="font-size:12px;color:{INK2};margin-bottom:6px">'
-            f'<b style="color:{BRASS}">조건</b> · 원하는 단계만 골라도 됩니다. 왼쪽부터 순서대로 좁혀집니다.</div>',
+            f'<b style="color:{BRASS}">차 · 수 · 재 · 시 · 실</b> · 원하는 단계만 골라도 됩니다. '
+            f'왼쪽부터 순서대로 좁혀지고, 위 ‘» 조건’의 세부 조건과 함께 적용됩니다.</div>',
             unsafe_allow_html=True)
 
         # 1) 차
@@ -1355,9 +1946,9 @@ def page_screener(bundle):
                         '<span class="sd">200일선 돌파 · 신고가 · 정배열</span></div>',
                         unsafe_allow_html=True)
         with mc:
-            cm = st.segmented_control("차트 조합", ["OR", "AND"], key="f_cm",
-                                      label_visibility="collapsed",
-                                      help="OR = 고른 조건 중 하나, AND = 모두")
+            st.segmented_control("차트 조합", ["OR", "AND"], key="f_cm",
+                                 label_visibility="collapsed",
+                                 help="OR = 고른 조건 중 하나, AND = 모두")
         st.pills("차트 조건", list(C_OPTS.keys()), selection_mode="multi", key="f_c",
                  label_visibility="collapsed")
 
@@ -1368,8 +1959,8 @@ def page_screener(bundle):
                         '<span class="sd">최근 5거래일 누적 순매수 + 3일 연속 또는 5일 중 4일</span></div>',
                         unsafe_allow_html=True)
         with mc:
-            sm = st.segmented_control("수급 조합", ["OR", "AND"], key="f_sm",
-                                      label_visibility="collapsed")
+            st.segmented_control("수급 조합", ["OR", "AND"], key="f_sm",
+                                 label_visibility="collapsed")
         st.pills("수급 조건", list(S_OPTS.keys()), selection_mode="multi", key="f_s",
                  label_visibility="collapsed")
 
@@ -1405,21 +1996,21 @@ def page_screener(bundle):
             st.text_input("검색", key="f_q", placeholder="종목명·코드 (예: 큐리옥스, 445680)",
                           label_visibility="collapsed")
         with q2:
-            st.selectbox("정렬", list(SORTS.keys()), key="f_sort", label_visibility="collapsed")
+            st.selectbox("정렬(간단)", list(SORTS.keys()), key="f_sort", label_visibility="collapsed",
+                         help="세부 조건의 ‘정렬 기준’이 우선합니다")
         with q3:
             st.selectbox("최소 점수", [0, 1, 2, 3, 4, 5], key="f_min",
                          format_func=lambda v: "점수 전체" if v == 0 else f"{v}점 이상",
                          label_visibility="collapsed")
         with q4:
-            if st.button("초기화", width="stretch"):
+            if st.button("초기화", width="stretch", help="차·수·재·시·실 조건만 초기화"):
                 ss["F"] = default_filters()
                 ss["_pending_filters"] = default_filters()
                 st.rerun()
+    return sync_filters_from_widgets()
 
-    F = sync_filters_from_widgets()
-    res, counts = apply_filters(df, F)
 
-    # 퍼널
+def render_funnel(df, counts):
     labels = [("시작", len(df)), ("차", counts[1]), ("수", counts[2]), ("재", counts[3]),
               ("시", counts[4]), ("실", counts[5])]
     fun = []
@@ -1433,25 +2024,76 @@ def page_screener(bundle):
     st.markdown('<div class="funnel">' + '<div class="farrow">›</div>'.join(fun) + "</div>",
                 unsafe_allow_html=True)
 
+
+def page_screener(bundle):
+    ss = st.session_state
+    df = bundle["stocks"]
+    ensure_filter_widgets()
+    F2 = ss.get("F2") or default_f2()
+
     st.markdown(
-        f'<div style="font-size:11.5px;color:{MUTE};margin:-4px 0 8px">'
-        f'<b style="color:{INK2}">{esc(filter_summary(F))}</b> · '
-        f'<b style="color:{BRASS}">{len(res):,}</b>종목 통과</div>',
+        f'<div class="phead"><h1>스크리너</h1>'
+        f'<span class="psub">오늘 종목 · 과거 백테스트 · 조합 히스토리</span>'
+        f'<span class="sp"></span>'
+        f'<span class="tag">기준일 <b>{esc(bundle.get("asof"))}</b></span>'
+        f'<span class="tag">전체 <b>{f_int(len(df))}</b>종목</span></div>',
         unsafe_allow_html=True)
 
-    tab1, tab2, tab3 = st.tabs(["오늘의 결과", "차트 조건 백테스트", "조합 히스토리"])
-    with tab1:
-        render_results(bundle, res, F)
-    with tab2:
-        render_backtest(bundle)
-    with tab3:
-        render_combos(bundle, res, F)
+    live_line(bundle)
+
+    t1, t2 = st.columns([1.15, 4])
+    with t1:
+        label = "» 조건 닫기" if ss.get("cond_open") else "» 조건"
+        if st.button(label, key="cond_toggle", width="stretch",
+                     help="대상·규모·가격·실적 세부 조건을 여닫습니다"):
+            ss["cond_open"] = not ss.get("cond_open", True)
+            st.rerun()
+    with t2:
+        st.markdown(
+            f'<div style="font-size:11.5px;color:{MUTE};padding-top:6px">'
+            f'지금 조건 · <b style="color:{INK2}">{esc(filter_summary(F2=F2, F=ss.get("F") or default_filters()))}</b></div>',
+            unsafe_allow_html=True)
+
+    if ss.get("cond_open"):
+        with st.container(border=True):
+            condition_panel(bundle, inline=True)
+
+    st.markdown('<div class="subnav">', unsafe_allow_html=True)
+    kw = {} if "sub_pill" in ss else {"default": ss.get("nav_sub") or NAV_SUB[0]}
+    sub = st.pills("화면", NAV_SUB, key="sub_pill", selection_mode="single",
+                   label_visibility="collapsed", **kw)
+    st.markdown('</div>', unsafe_allow_html=True)
+    if sub and sub != ss.get("nav_sub"):
+        ss["nav_sub"] = sub
+        st.rerun()
+    sub = ss.get("nav_sub") or NAV_SUB[0]
+
+    if sub == "오늘 종목":
+        F = stage_panel(bundle)
+        res, counts = apply_filters(df, F, F2)
+        render_funnel(df, counts)
+        st.markdown(
+            f'<div style="font-size:11.5px;color:{MUTE};margin:-4px 0 8px">'
+            f'<b style="color:{INK2}">{esc(filter_summary(F, F2))}</b> · '
+            f'<b style="color:{BRASS}">{len(res):,}</b>종목 통과 '
+            f'· 최대 <b>{int(F2.get("n") or 50)}</b>개 표시</div>',
+            unsafe_allow_html=True)
+        render_results(bundle, res, F, F2)
+    elif sub == "과거 백테스트":
+        F = sync_filters_from_widgets()
+        with st.expander("차 · 수 · 재 · 시 · 실 조건 펼치기", expanded=False):
+            F = stage_panel(bundle)
+        res, _ = apply_filters(df, F, F2)
+        page_backtest(bundle, res, F, F2)
+    else:
+        F = sync_filters_from_widgets()
+        res, _ = apply_filters(df, F, F2)
+        page_combos(bundle, res, F, F2)
 
 
 
 # ================================================================ 종목 상세(공용)
 def condition_tags(row):
-    """차·수·재·시·실 충족 여부를 배지로."""
     if not row:
         return ""
 
@@ -1678,29 +2320,23 @@ def render_stock_panel(bundle, code, key_prefix="panel"):
     else:
         st.caption("최근 뉴스가 없습니다.")
 
-def render_results(bundle, res, F):
+def render_results(bundle, res, F, F2=None):
     ss = st.session_state
     if res.empty:
         st.markdown(
             f'<div style="border:1px dashed {LINE};border-radius:12px;padding:34px;text-align:center;'
             f'color:{MUTE};font-size:12.5px">조건에 맞는 종목이 없습니다.<br>'
-            f'단계를 하나씩 풀어 보세요.</div>', unsafe_allow_html=True)
+            f'세부 조건을 줄이거나 단계를 하나씩 풀어 보세요.</div>', unsafe_allow_html=True)
         return
 
-    hc1, hc2 = st.columns([3.4, 1])
-    with hc2:
-        nopt = st.selectbox("표시 개수", [50, 100, 200, 500, "전체"], key="f_n_sel",
-                            index=1,
-                            format_func=lambda v: f"{v}개" if v != "전체" else f"전체 {len(res):,}개",
-                            label_visibility="collapsed")
-    n_show = len(res) if nopt == "전체" else int(nopt)
-    show = res.head(n_show)
-    with hc1:
-        st.markdown(
-            f'<div style="display:flex;align-items:center;gap:10px;margin:12px 0 6px">'
-            f'<span style="font-size:12.5px;color:{INK2}">총 <b style="color:{BRASS}">{len(res):,}</b>종목</span>'
-            f'<span style="font-size:10.5px;color:{MUTE}">표시 {len(show):,} · 행을 누르면 아래에 상세가 바로 열립니다</span>'
-            f'<span style="flex:1"></span></div>', unsafe_allow_html=True)
+    max_n = int((F2 or {}).get("n") or 50)
+    show = res.head(max_n)
+    st.markdown(
+        f'<div style="display:flex;align-items:center;gap:10px;margin:12px 0 6px;flex-wrap:wrap">'
+        f'<span style="font-size:12.5px;color:{INK2}">총 <b style="color:{BRASS}">{len(res):,}</b>종목</span>'
+        f'<span style="font-size:10.5px;color:{MUTE}">표시 {len(show):,} (최대 {max_n}) · '
+        f'행을 누르면 아래에 상세가 바로 열립니다</span>'
+        f'<span style="flex:1"></span></div>', unsafe_allow_html=True)
 
     tbl = table_frame(show)
     ev = st.dataframe(style_table(tbl), width="stretch", height=520, hide_index=True,
@@ -1732,7 +2368,7 @@ def render_results(bundle, res, F):
     exp = export_frame(res)
     stamp = now_kst().strftime("%Y%m%d_%H%M")
     meta = {"기준일": bundle.get("asof"), "생성": now_kst().strftime("%Y-%m-%d %H:%M"),
-            "조건": filter_summary(F), "종목 수": len(res)}
+            "조건": filter_summary(F, F2), "종목 수": len(res)}
     with c2:
         st.download_button("⬇️ CSV", exp.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"trendrec_{stamp}.csv", mime="text/csv",
@@ -1816,7 +2452,481 @@ def run_backtest(bundle, horizon: int):
     return {"rows": rows, "universe": len(keep), "horizon": horizon}
 
 
-def render_backtest(bundle):
+def _bt_prepare(bundle, codes):
+    """과거 백테스트용 종목별 배열 — 이동평균·ADR·52주 고저·RS 기저를 한 번만 만든다."""
+    P = {}
+    for code in codes:
+        b = bundle["bars"].get(code)
+        if b is None or len(b) < 40:
+            continue
+        c = b["c"].to_numpy(float)
+        hi = b["h"].to_numpy(float)
+        lo = b["l"].to_numpy(float)
+        v = b["v"].to_numpy(float)
+        s_c = pd.Series(c)
+        ma = {k: s_c.rolling(k, min_periods=k).mean().to_numpy() for k in (20, 50, 150, 200)}
+        adr = pd.Series((hi - lo) / c).rolling(20, min_periods=10).mean().to_numpy() * 100
+        tv = pd.Series(c * v).rolling(20, min_periods=10).mean().to_numpy() / 1e8
+        h52 = pd.Series(hi).rolling(250, min_periods=45).max().shift(1).to_numpy()
+        l52 = pd.Series(lo).rolling(250, min_periods=45).min().shift(1).to_numpy()
+        v20 = pd.Series(v).rolling(20, min_periods=10).mean().to_numpy()
+        P[code] = {"c": c, "ma": ma, "adr": adr, "tv": tv, "h52": h52, "l52": l52,
+                   "v20": v20, "v": v, "n": len(c),
+                   "idx": {str(d)[:10]: i for i, d in enumerate(b["d"])}}
+    return P
+
+
+def _bt_flags(P, i):
+    """그날 기준 차트 조건(200일선 돌파·신고가·정배열)."""
+    c, ma, n = P["c"], P["ma"], P["n"]
+    f = {"c1": False, "c2": False, "c3": False}
+    if i < 1 or i >= n:
+        return f
+    m200 = ma[200][i]
+    if m200 is None:
+        return f
+    price = c[i]
+    for back in range(0, 21):
+        k = i - back
+        if k < 1 or ma[200][k] is None or ma[200][k - 1] is None:
+            break
+        if c[k - 1] <= ma[200][k - 1] and c[k] > ma[200][k]:
+            v20 = P["v20"][k - 1]
+            vr = (P["v"][k] / v20) if v20 else 0
+            if price > m200 and vr >= 1.25 and c[k] / c[k - 1] - 1 >= 0.012:
+                f["c1"] = True
+            break
+    base = P["h52"][i]
+    if base and price > m200:
+        f["c2"] = price / base >= 0.98
+    if all(ma[k][i] is not None for k in (20, 50, 150, 200)):
+        f["c3"] = price > ma[20][i] > ma[50][i] > ma[150][i] > ma[200][i]
+    return f
+
+
+def _bt_pass(rec, F, F2):
+    """그날 계산된 값에 차 · 규모 · 가격 · 실적 조건을 적용."""
+    if F.get("c"):
+        if F.get("cm") == "and":
+            if not all(rec["f"].get(k) for k in F["c"]):
+                return False
+        elif not any(rec["f"].get(k) for k in F["c"]):
+            return False
+    if not F2:
+        return True
+    if (F2.get("univ") or "전체") == "신규":
+        ily = rec.get("ily")
+        if ily is None or ily > 3:
+            return False
+    if F2.get("mcap_on"):
+        mc = rec.get("mcap_eok")
+        if mc is None:
+            return False
+        if mc < float(F2.get("mcap_min") or 0):
+            return False
+        if F2.get("mcap_max"):
+            if mc > float(F2["mcap_max"]):
+                return False
+    if F2.get("mpc_on"):
+        if rec.get("mpc") is None or rec["mpc"] > float(F2.get("mpc_max") or 0):
+            return False
+    if F2.get("mrank_on"):
+        r = rec.get("mrk")
+        if r is None or r < float(F2.get("mrank_min") or 0):
+            return False
+        if F2.get("mrank_max") and r > float(F2["mrank_max"]):
+            return False
+
+    def rng(val, lo, hi, zero_max=True):
+        if val is None:
+            return False
+        if lo is not None and val < float(lo):
+            return False
+        if (hi and float(hi) != 0) or (hi == 0 and not zero_max):
+            if val > float(hi):
+                return False
+        return True
+
+    if F2.get("tv20_on") and not rng(rec.get("tv20"), F2.get("tv20_min"), F2.get("tv20_max")):
+        return False
+    if F2.get("adr_on") and not rng(rec.get("adr"), F2.get("adr_min"), F2.get("adr_max")):
+        return False
+    if F2.get("h52_on") and not rng(rec.get("h52d"), F2.get("h52_min"), F2.get("h52_max"),
+                                     zero_max=False):
+        return False
+    if F2.get("l52_on"):
+        if rec.get("l52u") is None or rec["l52u"] < float(F2.get("l52_min") or 0):
+            return False
+    if F2.get("l52r_on"):
+        if rec.get("l52r") is None or rec["l52r"] > float(F2.get("l52r_max") or 0):
+            return False
+    for lab in ("1", "3", "6", "12"):
+        v = F2.get("rs%s_min" % lab) or 0
+        if v and (rec.get("rsp" + lab) is None or rec["rsp" + lab] < float(v)):
+            return False
+    for key in ("qrev", "qop", "qni", "arev", "aop", "ani", "qopm", "aopm", "roe"):
+        if F2.get(key + "_on"):
+            v = rec.get(key)
+            if v is None or v < float(F2.get(key + "_min") or 0):
+                return False
+    return True
+
+
+def _pct_series(vals):
+    """[(code, 값)] → {code: 상위 %}(작을수록 위)."""
+    ok = [(v, c) for c, v in vals if v is not None]
+    ok.sort(key=lambda x: -x[0])
+    n = len(ok)
+    return {c: (i / n * 100 if n else None) for i, (_v, c) in enumerate(ok, 1)}
+
+
+def _pct_series_hi(vals):
+    """RS 백분위(100 = 가장 강함)."""
+    ok = [(v, c) for c, v in vals if v is not None]
+    ok.sort(key=lambda x: -x[0])
+    n = len(ok)
+    return {c: ((1 - (i - 1) / (n - 1)) * 100 if n > 1 else 100.0)
+            for i, (_v, c) in enumerate(ok, 1)}
+
+
+def run_periodic_backtest(bundle, F, F2, dates, horizon):
+    """기준일마다 조건에 걸린 종목을 뽑아 forward 수익률을 모은다."""
+    codes = list(bundle["bars"].keys())
+    P = _bt_prepare(bundle, codes)
+    meta = {r["code"]: r for r in bundle["stocks"].to_dict("records")}
+    rows, picks = [], {}
+    all_rets, all_uni = [], []
+    for date in dates:
+        recs = []
+        for code, p in P.items():
+            i = p["idx"].get(date)
+            if i is None or i < 1 or i + horizon >= p["n"]:
+                continue
+            c = p["c"]
+            price = float(c[i])
+            if not price:
+                continue
+            s = meta.get(code) or {}
+            h52 = p["h52"][i]
+            l52 = p["l52"][i]
+            rec = {
+                "code": code, "name": s.get("name") or code, "price": price,
+                "f": _bt_flags(p, i),
+                "adr": p["adr"][i], "tv20": p["tv"][i],
+                "h52d": (price / h52 - 1) * 100 if h52 else None,
+                "l52u": (price / l52 - 1) * 100 if l52 else None,
+                "mcap_eok": (s.get("mcap") or 0) / 1e8,
+                "mrk": s.get("mrk"), "mpc": s.get("mpc"), "ily": s.get("ily"),
+                "qrev": s.get("qrev"), "qop": s.get("qop"), "qni": s.get("qni"),
+                "arev": s.get("arev"), "aop": s.get("aop"), "ani": s.get("ani"),
+                "qopm": s.get("qopm"), "aopm": s.get("aopm"), "roe": s.get("roe"),
+                "fwd": float(c[i + horizon] / price - 1),
+            }
+            for lab, kk in (("1", 21), ("3", 63), ("6", 126), ("12", 252)):
+                rec["rs" + lab] = (price / c[i - kk] - 1) * 100 if i >= kk else None
+            recs.append(rec)
+        if not recs:
+            continue
+        l52p = _pct_series([(r["code"], r["l52u"]) for r in recs])
+        rsp = {lab: _pct_series_hi([(r["code"], r["rs" + lab]) for r in recs])
+               for lab in ("1", "3", "6", "12")}
+        uni = [r["fwd"] for r in recs]
+        sel = []
+        for r in recs:
+            r["l52r"] = l52p.get(r["code"])
+            for lab in ("1", "3", "6", "12"):
+                r["rsp" + lab] = rsp[lab].get(r["code"])
+            if _bt_pass(r, F, F2):
+                sel.append(r)
+        if not sel:
+            rows.append({"d": date, "n": 0, "avg": None, "win": None,
+                         "uni": sum(uni) / len(uni) * 100 if uni else None, "ex": None})
+            continue
+        rets = [r["fwd"] for r in sel]
+        uavg = sum(uni) / len(uni) if uni else None
+        avg = sum(rets) / len(rets)
+        rows.append({"d": date, "n": len(sel), "avg": avg * 100,
+                     "win": sum(1 for x in rets if x > 0) / len(rets) * 100,
+                     "uni": uavg * 100 if uavg is not None else None,
+                     "ex": (avg - uavg) * 100 if uavg is not None else None})
+        all_rets += rets
+        if uavg is not None:
+            all_uni.append(uavg)
+        picks[date] = sorted(sel, key=lambda r: -r["fwd"])[:12]
+    summary = {
+        "dates": len(rows),
+        "hit_dates": sum(1 for r in rows if r["n"]),
+        "avg_n": (sum(r["n"] for r in rows) / max(1, sum(1 for r in rows if r["n"]))),
+        "avg": (sum(all_rets) / len(all_rets) * 100) if all_rets else None,
+        "win": (sum(1 for x in all_rets if x > 0) / len(all_rets) * 100) if all_rets else None,
+        "uni": (sum(all_uni) / len(all_uni) * 100) if all_uni else None,
+        "ex": ((sum(all_rets) / len(all_rets) - sum(all_uni) / len(all_uni)) * 100
+               if all_rets and all_uni else None),
+        "picks": len(all_rets),
+        "universe": len(P),
+    }
+    return {"rows": rows, "summary": summary, "picks": picks,
+            "horizon": horizon, "dates": dates}
+
+
+def _bt_chart(rows):
+    x = [r["d"] for r in rows]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=x, y=[r["avg"] for r in rows], mode="lines+markers",
+                             name="조건 통과 종목 평균",
+                             line=dict(color=BRASS, width=2),
+                             hovertemplate="%{x}<br>%{y:+.2f}%<extra>조건</extra>"))
+    if any(r["uni"] is not None for r in rows):
+        fig.add_trace(go.Scatter(x=x, y=[r["uni"] for r in rows], mode="lines",
+                                 name="전체 평균(시장)",
+                                 line=dict(color=MUTE, width=1.4, dash="dot"),
+                                 hovertemplate="%{x}<br>%{y:+.2f}%<extra>시장</extra>"))
+    fig.update_layout(yaxis=dict(ticksuffix="%"))
+    return plot_layout(fig, height=300)
+
+
+def page_backtest(bundle, res, F, F2):
+    """과거 백테스트 — 주기적(시작일~끝일, 매주/매월) 또는 직접 선택."""
+    ss = st.session_state
+    st.markdown(
+        f'<div class="phead" style="margin-bottom:4px"><h1 style="font-size:19px">과거 백테스트</h1>'
+        f'<span class="psub">왼쪽(» 조건)과 아래 5대 조건을 과거 여러 날에 적용했다면 걸린 종목들이 '
+        f'그 뒤 얼마나 올랐는지 봅니다.</span></div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div style="font-size:11.5px;color:{MUTE};line-height:1.6;margin-bottom:8px">'
+        f'수급·재료·시황은 과거 값이 없어 빼고 계산합니다(실적은 최신 확정치, 시가총액 순위는 오늘 기준). '
+        f'일봉이 있는 <b>{len(bundle["bars"])}</b>종목이 대상입니다.</div>',
+        unsafe_allow_html=True)
+
+    ipath = bundle["indices"].get("KOSPI")
+    if ipath is None:
+        st.warning("지수 일봉이 없어 거래일 목록을 만들 수 없습니다.")
+        return
+    cal = [str(d)[:10] for d in ipath["df"]["d"]]
+    cal = [d for d in cal if d]
+    asof = cal[-1] if cal else now_kst().strftime("%Y-%m-%d")
+    first = cal[0] if cal else asof
+
+    mode = st.radio("과거 기준일", ["주기적", "직접 선택"], horizontal=True, key="bt_mode")
+    if mode == "주기적":
+        c1, c2, c3 = st.columns([1.1, 1.1, 0.9])
+        with c1:
+            start = st.date_input("시작", value=pd.to_datetime(asof).date() - timedelta(days=180),
+                                  key="bt_start", format="YYYY/MM/DD")
+        with c2:
+            end = st.date_input("끝", value=pd.to_datetime(asof).date(), key="bt_end",
+                                format="YYYY/MM/DD")
+        with c3:
+            freq = st.selectbox("간격", ["매주", "매월"], key="bt_freq")
+        s, e = str(start), str(end)
+        dates = []
+        prev = None
+        for d in cal:
+            if d < s or d > e:
+                continue
+            ts = pd.Timestamp(d)
+            key = (ts.isocalendar().year, ts.isocalendar().week) if freq == "매주" else (ts.year, ts.month)
+            if key != prev:
+                dates.append(d)
+                prev = key
+    else:
+        opts = cal[::5] if len(cal) > 40 else cal
+        default = opts[-8:] if len(opts) >= 8 else opts
+        dates = st.multiselect("기준일 (거래일)", opts, default=default, key="bt_dates")
+        dates = sorted(dates)
+
+    c1, c2 = st.columns([2.2, 1.2])
+    with c1:
+        st.markdown(
+            f'<div style="font-size:11.5px;color:{MUTE};padding-top:6px">'
+            f'기준일 <b style="color:{INK2}">{len(dates)}</b>개 '
+            f'({first} ~ {asof}) · 데이터 첫날 이후부터 고를 수 있습니다.</div>',
+            unsafe_allow_html=True)
+    with c2:
+        horizon = st.selectbox("앞으로 볼 거래일", [20, 60, 120, 250], index=1, key="bt_hz",
+                               format_func=lambda v: f"{v}거래일 뒤까지")
+
+    run = st.button("▶ 과거 백테스트 실행", type="primary")
+    key = "%s|%s|%s|%s" % (bundle.get("asof"), ",".join(dates[:3]), len(dates), horizon)
+    cache = ss.get("bt2") or {}
+    if run:
+        if not dates:
+            st.warning("기준일을 하나 이상 골라 주세요.")
+            return
+        with st.spinner("과거 기준일마다 조건을 적용해 계산하는 중…"):
+            cache = {key: run_periodic_backtest(bundle, F, F2, dates, int(horizon))}
+            ss["bt2"] = cache
+    if key not in cache:
+        st.info("기준일과 보유 기간을 고른 뒤 ‘과거 백테스트 실행’을 누르면 계산합니다.")
+        with st.expander("차트 조건만으로 본 신호 성과 (참고)", expanded=False):
+            render_chart_backtest(bundle)
+        return
+
+    bt = cache[key]
+    s = bt["summary"]
+    kpis = [
+        ("기준일", "%d" % s["dates"], "종목 걸린 날 %d" % s["hit_dates"], False),
+        ("평균 종목 수", "%.0f" % s["avg_n"], "기준일당", False),
+        ("평균 수익률", "—" if s["avg"] is None else "%+.1f%%" % s["avg"],
+         "%d거래일 뒤" % bt["horizon"], True),
+        ("승률", "—" if s["win"] is None else "%.0f%%" % s["win"], "%s건" % f_int(s["picks"]), False),
+        ("시장 대비", "—" if s["ex"] is None else "%+.1f%%p" % s["ex"],
+         "—" if s["uni"] is None else "시장 %+.1f%%" % s["uni"], False),
+    ]
+    cells = []
+    for k, v, sub, colored in kpis:
+        color = pct_color(s.get("avg")) if colored else INK
+        cells.append('<div><div class="l">%s</div><div class="v" style="color:%s">%s</div>'
+                     '<div class="s">%s</div></div>' % (k, color, v, sub))
+    st.markdown('<div class="btkpi">' + "".join(cells) + "</div>", unsafe_allow_html=True)
+
+    rows = bt["rows"]
+    if rows:
+        st.plotly_chart(_bt_chart(rows), width="stretch", config=PLOT_CFG, key="bt2_chart")
+        tb = pd.DataFrame([{"기준일": r["d"], "종목수": r["n"], "평균수익률": r["avg"],
+                            "승률": r["win"], "시장평균": r["uni"], "시장대비": r["ex"]}
+                           for r in rows])
+        sty = tb.style.format({"종목수": "{:.0f}", "평균수익률": "{:+.2f}%", "승률": "{:.0f}%",
+                               "시장평균": "{:+.2f}%", "시장대비": "{:+.2f}%p"}, na_rep="—")
+        sty = sty.map(lambda v: f"color:{UP};font-weight:600" if v > 0 else (
+            f"color:{DOWN};font-weight:600" if v < 0 else ""),
+            subset=["평균수익률", "시장대비"])
+        st.dataframe(sty, width="stretch", hide_index=True, height=320, key="bt2_table")
+
+    pk = bt["picks"]
+    if pk:
+        last = max(pk.keys())
+        with st.expander(f"가장 최근 기준일({last}) 걸린 종목 {len(pk[last])}개", expanded=False):
+            pf = pd.DataFrame([{"종목": r["name"], "코드": r["code"], "그날 종가": r["price"],
+                                "앞으로 수익률": r["fwd"] * 100} for r in pk[last]])
+            st.dataframe(pf.style.format({"그날 종가": "{:,.0f}", "앞으로 수익률": "{:+.1f}%"}),
+                         hide_index=True, width="stretch")
+
+    with st.expander("차트 조건만으로 본 신호 성과 (참고)", expanded=False):
+        render_chart_backtest(bundle)
+
+
+# ================================================================ 조합 히스토리
+def page_combos(bundle, res, F, F2):
+    ss = st.session_state
+    combos2 = list(ss.get("combos2") or [])
+    log = list(ss.get("combo_log") or [])
+
+    st.markdown(
+        f'<div class="phead" style="margin-bottom:4px"><h1 style="font-size:19px">조합 히스토리</h1>'
+        f'<span class="psub">조합 버튼을 언제 어떻게 바꿨는지, 저장할 때마다 기록을 남겨 저장과 비교합니다</span></div>',
+        unsafe_allow_html=True)
+    st.markdown(
+        f'<div style="font-size:11.5px;color:{MUTE};line-height:1.6;margin-bottom:8px">'
+        f'‘조건 판에 불러오기’를 누르면 그때 조합으로 오늘 종목을 보고, 과거 백테스트 화면에서 '
+        f'계산할 수도 있습니다.</div>', unsafe_allow_html=True)
+
+    if not combos2:
+        st.info("아직 저장한 조합 버튼이 없습니다. 스크리너 » 조건 → ‘⚙ 조합 버튼 저장’에서 지금 조건을 저장해 보세요.")
+    else:
+        names = [c["name"] for c in combos2]
+        f2s = [c.get("f2") or {} for c in combos2]
+        rows = cond_rows()
+        head = "".join(f"<th>{i + 1}. {esc(n)}</th>" for i, n in enumerate(names))
+        body = []
+        for lab, fn in rows:
+            cells = "".join(f"<td>{esc(fn(f))}</td>" for f in f2s)
+            body.append(f"<tr><td>{esc(lab)}</td>{cells}</tr>")
+        st.markdown(
+            f'<div style="font-size:12px;color:{INK2};font-weight:600;margin:4px 0 6px">'
+            f'지금 조합 (가로: 조합 버튼, 세로: 항목, \'-\' = 그 조합에서 안 쓰는 조건)</div>'
+            f'<div class="cmpwrap"><table class="cmp"><thead><tr><th>항목</th>{head}</tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table></div>',
+            unsafe_allow_html=True)
+
+        st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+        bcols = st.columns(min(4, len(combos2)))
+        for i, c in enumerate(combos2):
+            with bcols[i % len(bcols)]:
+                if st.button(f"‘{c['name']}’ 조건판에 불러오기", key="cmp_load_%d" % i,
+                             width="stretch"):
+                    navigate("스크리너", sub="오늘 종목", f2=c.get("f2") or default_f2())
+
+    st.markdown('<div class="condsect" style="margin-top:18px">변경 기록</div>',
+                unsafe_allow_html=True)
+    if not log:
+        st.caption("조합을 저장하면 바뀐 항목이 여기에 쌓입니다.")
+    for i, e in enumerate(log[:25]):
+        ch = e.get("changes") or []
+        head = ("새 조합으로 저장" if e.get("is_new") else "%d개 항목 변경" % len(ch)) if ch else "저장"
+        items = "".join(
+            f'<li>{esc(c[0])}: <em>{esc(c[1])}</em> → <b>{esc(c[2])}</b></li>' for c in ch[:6])
+        more = f'<li style="color:{MUTE}">… 외 {len(ch) - 6}개</li>' if len(ch) > 6 else ""
+        st.markdown(
+            f'<div class="logcard"><div class="t">{esc(e.get("at"))} · {esc(e.get("name"))} '
+            f'<span style="color:{MUTE};font-weight:400">({esc(head)})</span></div>'
+            f'<ul>{items}{more}</ul></div>', unsafe_allow_html=True)
+        with st.expander("그때 조합 전체 · 불러오기", expanded=False):
+            f = e.get("f2") or {}
+            for lab, fn in cond_rows():
+                st.markdown(f"- **{lab}** — {fn(f)}")
+            if st.button("그때 조합 조건판에 불러오기", key="log_load_%d" % i, width="stretch"):
+                navigate("스크리너", sub="오늘 종목", f2=f)
+
+    # ---- 예전 ‘지금 조합 기록’(통과 종목 스냅샷)
+    combos = ss.get("combos") or []
+    with st.expander(f"통과 종목 기록 ({len(combos)}개)", expanded=False):
+        c1, c2 = st.columns([1.4, 3])
+        with c1:
+            if st.button("＋ 지금 통과 종목 기록", type="primary", width="stretch"):
+                top = res.head(10)
+                rec = {"id": int(time.time()), "at": now_kst().strftime("%Y-%m-%d %H:%M"),
+                       "summary": filter_summary(F, F2), "f": dict(F), "f2": dict(F2 or {}),
+                       "count": int(len(res)),
+                       "top": [[r["code"], r["name"], r["price"]] for _, r in top.iterrows()],
+                       "codes": res["code"].tolist()[:60]}
+                ss["combos"] = ([rec] + combos)[:30]
+                save_user_state()
+                flash(f"통과 종목을 기록했습니다 — {len(res):,}종목.", "ok")
+                st.rerun()
+        with c2:
+            st.caption("오늘 조건으로 걸린 종목과 그 뒤 성과를 남겨 둡니다.")
+        for i, c in enumerate(combos):
+            with st.container(border=True):
+                ch1, ch2, ch3 = st.columns([3.2, 1.4, 1.2])
+                with ch1:
+                    st.markdown(
+                        f'<div class="ch"><b>{esc(c.get("summary"))}</b></div>'
+                        f'<div class="cs" style="color:{MUTE}">{esc(c.get("at"))} · '
+                        f'통과 <b style="color:{BRASS}">{c.get("count", 0):,}</b>종목 · '
+                        f'{esc(", ".join(x[1] for x in (c.get("top") or [])[:4]))}</div>',
+                        unsafe_allow_html=True)
+                with ch2:
+                    perf = combo_perf(bundle, c)
+                    if perf is not None:
+                        st.markdown(
+                            f'<div style="font-size:11px;color:{MUTE};text-align:right">기록 후 성과<br>'
+                            f'<b class="mono" style="font-size:15px;color:{pct_color(perf)}">'
+                            f'{f_pct(perf)}</b></div>', unsafe_allow_html=True)
+                    else:
+                        st.markdown(f'<div style="font-size:11px;color:{MUTE};text-align:right">'
+                                    f'성과 계산 불가</div>', unsafe_allow_html=True)
+                with ch3:
+                    b1, b2 = st.columns(2)
+                    with b1:
+                        if st.button("불러오기", key=f"c_load_{c['id']}_{i}", width="stretch"):
+                            navigate("스크리너", sub="오늘 종목",
+                                     filters=dict(c.get("f") or default_filters()),
+                                     f2=c.get("f2") or default_f2())
+                    with b2:
+                        if st.button("삭제", key=f"c_del_{c['id']}_{i}", width="stretch"):
+                            ss["combos"] = [x for x in combos if x.get("id") != c.get("id")]
+                            save_user_state()
+                            st.rerun()
+
+
+def render_combos(bundle, res, F):
+    """(호환용) 예전 조합 기록 화면."""
+    page_combos(bundle, res, F, st.session_state.get("F2") or default_f2())
+
+
+# ================================================================ 차트 조건별 신호 성과
+def render_chart_backtest(bundle):
     ss = st.session_state
     st.markdown(
         f'<div style="font-size:12px;color:{MUTE};line-height:1.6;margin-bottom:6px">'
@@ -1845,71 +2955,6 @@ def render_backtest(bundle):
     st.dataframe(sty, width="stretch", hide_index=True, key="bt_table")
     st.caption(f"대상 {bt['universe']}종목 · 보유 {h}거래일 · 거래비용·세금 미반영. "
                f"신호가 많을수록 평균은 시장 평균에 가까워집니다.")
-
-
-def render_combos(bundle, res, F):
-    ss = st.session_state
-    combos = ss.get("combos") or []
-    st.markdown(
-        f'<div style="font-size:12px;color:{MUTE};margin-bottom:8px">'
-        f'지금 고른 조건과 통과 종목을 기록해 두고, 나중에 한 번에 되살릴 수 있습니다.</div>',
-        unsafe_allow_html=True)
-    c1, c2 = st.columns([1.4, 3])
-    with c1:
-        if st.button("＋ 지금 조합 기록", type="primary", width="stretch"):
-            top = res.head(10)
-            rec = {
-                "id": int(time.time()),
-                "at": now_kst().strftime("%Y-%m-%d %H:%M"),
-                "summary": filter_summary(F),
-                "f": dict(F),
-                "count": int(len(res)),
-                "top": [[r["code"], r["name"], r["price"]] for _, r in top.iterrows()],
-                "codes": res["code"].tolist()[:60],
-            }
-            combos.insert(0, rec)
-            ss["combos"] = combos[:30]
-            save_user_state()
-            flash(f"조합을 기록했습니다 — {len(res):,}종목.", "ok")
-            st.rerun()
-    with c2:
-        if combos:
-            st.caption(f"기록 {len(combos)}개 · 최근 30개 보관 · 관심종목·노트와 함께 저장됩니다.")
-
-    if not combos:
-        st.info("아직 기록한 조합이 없습니다. 조건을 고른 뒤 ‘지금 조합 기록’을 눌러 보세요.")
-        return
-
-    for i, c in enumerate(combos):
-        with st.container(border=True):
-            ch1, ch2, ch3 = st.columns([3.2, 1.4, 1.2])
-            with ch1:
-                st.markdown(
-                    f'<div class="ch"><b>{esc(c.get("summary"))}</b></div>'
-                    f'<div class="cs" style="color:{MUTE}">{esc(c.get("at"))} · '
-                    f'통과 <b style="color:{BRASS}">{c.get("count", 0):,}</b>종목 · '
-                    f'{esc(", ".join(x[1] for x in (c.get("top") or [])[:4]))}</div>',
-                    unsafe_allow_html=True)
-            with ch2:
-                perf = combo_perf(bundle, c)
-                if perf is not None:
-                    st.markdown(
-                        f'<div style="font-size:11px;color:{MUTE};text-align:right">기록 후 성과<br>'
-                        f'<b class="mono" style="font-size:15px;color:{pct_color(perf)}">'
-                        f'{f_pct(perf)}</b></div>', unsafe_allow_html=True)
-                else:
-                    st.markdown(f'<div style="font-size:11px;color:{MUTE};text-align:right">'
-                                f'성과 계산 불가</div>', unsafe_allow_html=True)
-            with ch3:
-                b1, b2 = st.columns(2)
-                with b1:
-                    if st.button("불러오기", key=f"c_load_{c['id']}_{i}", width="stretch"):
-                        navigate("스크리너", filters=dict(c.get("f") or default_filters()))
-                with b2:
-                    if st.button("삭제", key=f"c_del_{c['id']}_{i}", width="stretch"):
-                        ss["combos"] = [x for x in combos if x.get("id") != c.get("id")]
-                        save_user_state()
-                        st.rerun()
 
 
 def combo_perf(bundle, combo):
@@ -2153,12 +3198,12 @@ def render_stock_detail(bundle, code):
             st.caption(f"마지막 저장 {notes[code]['updated']}")
 
 
-# ================================================================ 4. 연구 노트
+# ================================================================ 4. 연구
 def page_notes(bundle):
     ss = st.session_state
     df = bundle["stocks"]
     st.markdown(
-        f'<div class="phead"><h1>연구 노트</h1>'
+        f'<div class="phead"><h1>연구</h1>'
         f'<span class="psub">조건 메모와 종목 노트를 한곳에 — 내려받아 보관할 수 있습니다</span>'
         f'<span class="sp"></span>'
         f'<span class="tag">관심 <b>{len(ss.get("watch", []))}</b> · '
@@ -2236,15 +3281,16 @@ def page_notes(bundle):
                        file_name=f"trendrec_notes_{now_kst():%Y%m%d}.md", mime="text/markdown")
 
 
-# ================================================================ 5. 내보내기
+# ================================================================ 5. 엑셀 내보내기
 def page_export(bundle):
     ss = st.session_state
     df = bundle["stocks"]
     F = ss.get("F") or default_filters()
-    res, _ = apply_filters(df, F)
+    F2 = ss.get("F2") or default_f2()
+    res, _ = apply_filters(df, F, F2)
 
     st.markdown(
-        f'<div class="phead"><h1>내보내기</h1>'
+        f'<div class="phead"><h1>엑셀 내보내기</h1>'
         f'<span class="psub">스크리너 결과를 엑셀(.xlsx)이나 CSV로 — 숫자는 그대로, 서식은 보기 좋게</span>'
         f'<span class="sp"></span>'
         f'<span class="tag">기준일 <b>{esc(bundle.get("asof"))}</b></span></div>',
@@ -2255,7 +3301,7 @@ def page_export(bundle):
 
     st.markdown(
         f'<div style="font-size:12.5px;color:{INK2};margin-bottom:8px">'
-        f'현재 스크리너 조건 · <b style="color:{BRASS}">{esc(filter_summary(F))}</b> · '
+        f'현재 스크리너 조건 · <b style="color:{BRASS}">{esc(filter_summary(F, F2))}</b> · '
         f'<b>{len(res):,}</b>종목</div>', unsafe_allow_html=True)
 
     scope = st.radio("내보낼 범위", ["현재 스크리너 조건", "전체 종목", "관심종목"],
@@ -2278,7 +3324,7 @@ def page_export(bundle):
     stamp = now_kst().strftime("%Y%m%d_%H%M")
     meta = {"기준일": bundle.get("asof"),
             "스캔 시각": datetime.fromtimestamp(bundle.get("generated") or 0, KST).strftime("%Y-%m-%d %H:%M"),
-            "범위": scope, "조건": filter_summary(F) if scope == "현재 스크리너 조건" else "—",
+            "범위": scope, "조건": filter_summary(F, F2) if scope == "현재 스크리너 조건" else "—",
             "종목 수": len(expdf),
             "출처": "네이버 증권 공개 데이터 · 나만의 추세추종 서재"}
 
@@ -2333,6 +3379,8 @@ def main():
         st.stop()
 
     sidebar(bundle)
+
+    topnav()
     show_flash()
 
     nav = st.session_state.get("nav", "시장")
@@ -2342,9 +3390,9 @@ def main():
         page_screener(bundle)
     elif nav == "차트북":
         page_book(bundle)
-    elif nav == "연구 노트":
+    elif nav == "연구":
         page_notes(bundle)
-    elif nav == "내보내기":
+    elif nav == "엑셀 내보내기":
         page_export(bundle)
 
     st.markdown(
