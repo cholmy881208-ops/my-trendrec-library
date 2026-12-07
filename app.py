@@ -261,27 +261,27 @@ div[data-testid="stMetric"]{background:transparent;}
 div[data-testid="stTabs"] button{font-size:13px;}
 
 /* ── 상단 탭 내비게이션 ─────────────────────────────── */
-.topnav{margin:0 0 8px;padding:4px 0 8px;border-bottom:1px solid var(--line);}
-.topnav div[data-testid="stButtonGroup"],
-.subnav div[data-testid="stButtonGroup"]{flex-wrap:wrap !important;gap:6px !important;}
+.topnav,.st-key-topnav{margin:0 0 8px;padding:4px 0 8px;border-bottom:1px solid var(--line);}
+.st-key-topnav div[data-testid="stButtonGroup"],
+.st-key-subnav div[data-testid="stButtonGroup"]{flex-wrap:wrap !important;gap:6px !important;}
 div[data-testid="stPills"]{gap:6px;}
-.topnav div[data-testid="stButtonGroup"] button,
-.subnav div[data-testid="stButtonGroup"] button,
+.st-key-topnav div[data-testid="stButtonGroup"] button,
+.st-key-subnav div[data-testid="stButtonGroup"] button,
 div[data-testid="stPills"] button,
 div[data-testid="stBaseButton-pills"],
 button[data-testid="stBaseButton-pills"]{
   border-radius:10px !important;font-size:13.2px !important;padding:6px 14px !important;
   border:1px solid var(--line) !important;background:var(--card) !important;color:var(--ink2) !important;
   white-space:nowrap;min-height:0;}
-.topnav div[data-testid="stButtonGroup"] button[kind="pillsActive"],
-.subnav div[data-testid="stButtonGroup"] button[kind="pillsActive"],
+.st-key-topnav div[data-testid="stButtonGroup"] button[kind="pillsActive"],
+.st-key-subnav div[data-testid="stButtonGroup"] button[kind="pillsActive"],
 div[data-testid="stPills"] button[kind="pillsActive"],
 button[kind="pillsActive"],
 button[data-testid="stBaseButton-pillsActive"]{
   background:var(--brass) !important;color:#1b1812 !important;border-color:var(--brass) !important;
   font-weight:700 !important;box-shadow:0 2px 10px rgba(201,168,107,.25);}
-.subnav div[data-testid="stButtonGroup"] button{font-size:12.4px !important;padding:5px 12px !important;}
-.subnav div[data-testid="stButtonGroup"] button[kind="pillsActive"]{
+.st-key-subnav div[data-testid="stButtonGroup"] button{font-size:12.4px !important;padding:5px 12px !important;}
+.st-key-subnav div[data-testid="stButtonGroup"] button[kind="pillsActive"]{
   background:var(--upbg) !important;color:#f0b7b0 !important;border-color:rgba(226,104,92,.45) !important;}
 
 /* ── 조건 패널 ────────────────────────────────────── */
@@ -1343,12 +1343,11 @@ def condition_panel(bundle=None, inline=False):
 def topnav():
     ss = st.session_state
     cur = ss.get("nav") or "시장"
-    st.markdown('<div class="topnav">', unsafe_allow_html=True)
     kw = {} if "nav_pill" in ss else {"default": cur}
-    picked = st.pills("이동", NAV, key="nav_pill", selection_mode="single",
-                      format_func=lambda v: "%s %s" % (NAV_ICON.get(v, ""), v),
-                      label_visibility="collapsed", **kw)
-    st.markdown('</div>', unsafe_allow_html=True)
+    with st.container(key="topnav"):
+        picked = st.pills("이동", NAV, key="nav_pill", selection_mode="single",
+                          format_func=lambda v: "%s %s" % (NAV_ICON.get(v, ""), v),
+                          label_visibility="collapsed", **kw)
     if picked and picked != cur:
         ss["nav"] = picked
         if picked == "스크리너":
@@ -2058,11 +2057,10 @@ def page_screener(bundle):
         with st.container(border=True):
             condition_panel(bundle, inline=True)
 
-    st.markdown('<div class="subnav">', unsafe_allow_html=True)
     kw = {} if "sub_pill" in ss else {"default": ss.get("nav_sub") or NAV_SUB[0]}
-    sub = st.pills("화면", NAV_SUB, key="sub_pill", selection_mode="single",
-                   label_visibility="collapsed", **kw)
-    st.markdown('</div>', unsafe_allow_html=True)
+    with st.container(key="subnav"):
+        sub = st.pills("화면", NAV_SUB, key="sub_pill", selection_mode="single",
+                       label_visibility="collapsed", **kw)
     if sub and sub != ss.get("nav_sub"):
         ss["nav_sub"] = sub
         st.rerun()
