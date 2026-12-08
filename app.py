@@ -2103,7 +2103,7 @@ def page_book(bundle):
                 unsafe_allow_html=True)
     if watch:
         with st.container(key="bookgrid"):
-            for code in watch[:24]:
+            for code in watch[:40]:
                 row = bundle["by_code"].get(code)
                 if not row:
                     continue
@@ -2208,7 +2208,7 @@ def page_notes(bundle):
     else:
         with st.container(key="list"):
             for code, v in list(notes.items())[:20]:
-                nm = names.get(code) or bundle["by_code"].get(code, {}).get("n") or code
+                nm = names.get(code) or bundle["by_code"].get(code, {}).get("name") or code
                 snippet = (v.get("text") or "").strip().replace("\n", " ")[:90]
                 html = (f'<div class="rowcard"><div class="rl">'
                         f'<div class="rid"><b>{esc(nm)}</b><em>{code} · '
