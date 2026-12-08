@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""나만의 추세추종 서재 — Streamlit 앱
+"""나만의 추세추종 서재 — Streamlit 앱 (피클 미니앱과 같은 모양)
 
 차(차트) → 수(수급) → 재(재료) → 시(시황) → 실(실적) 순서로 전 종목을 걸러 보는
 개인용 추세추종 스크리너. `scanner.py`가 만든 경량 스냅샷(data/market_snapshot.json.gz)을
 기본으로 읽어 즉시 뜨고, 필요할 때 네이버 증권 공개 API로 실시간 시세·차트를 당겨온다.
+
+디자인은 피클 앱 안의 미니앱(`mini-apps/trendrec-library/index.html`)과 같은
+종이색 바탕 · 금색 포인트 · 카드/리스트 중심 레이아웃을 쓴다.
 
 로컬 실행:
     pip install -r requirements.txt
@@ -32,9 +35,9 @@ from plotly.subplots import make_subplots
 # ================================================================ 기본 설정
 st.set_page_config(
     page_title="나만의 추세추종 서재",
-    page_icon="📚",
+    page_icon="📖",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -46,18 +49,21 @@ PIN_CODE = "445680"           # 큐리옥스바이오시스템즈 — 기본 관
 PIN_NAME = "큐리옥스바이오시스템즈"
 REFRESH_MIN_GAP = 20          # 실시간 새로고침 최소 간격(초)
 
-# 색 — 원본 미니앱(다크)과 같은 팔레트
-PAPER = "#141310"
-CARD = "#1c1a15"
-LINE = "#33302a"
-INK = "#ece4d2"
-INK2 = "#b7ad97"
-MUTE = "#8c8474"
-BRASS = "#c9a86b"
-TEAL = "#5fb3aa"
-UP = "#e2685c"                # 상승 = 붉은색 (국내 관례)
-DOWN = "#7ea3dc"              # 하락 = 푸른색
-FLAT = "#8c8474"
+# 색 — 미니앱(종이·금색) 팔레트
+PAPER = "#f4eee0"
+CARD = "#fbf7ec"
+CARD2 = "#f7f1e2"
+LINE = "#ded2ba"
+LINE2 = "#ece3d0"
+INK = "#211e19"
+INK2 = "#5d5546"
+MUTE = "#8d8371"
+BRASS = "#8b6a37"
+BRASS2 = "#c9a86b"
+TEAL = "#2f7f78"
+UP = "#c0392b"                # 상승 = 붉은색 (국내 관례)
+DOWN = "#2b5aa8"              # 하락 = 푸른색
+FLAT = "#8d8371"
 
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
       "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
@@ -68,10 +74,10 @@ HEADERS = {
     "Referer": "https://m.stock.naver.com/",
 }
 
-NAV = ["시장", "스크리너", "차트북", "연구 노트", "내보내기"]
-NAV_ICON = {"시장": "📈", "스크리너": "🔎", "차트북": "📖", "연구 노트": "📝", "내보내기": "⬇️"}
+NAV = ["시장", "스크리너", "차트북", "연구", "내보내기"]
 
 DOT_LABEL = ["차트", "수급", "재료", "시황", "실적"]
+DOT_CHARS = ["차", "수", "재", "시", "실"]
 C_OPTS = {"200일선 강한 돌파": "c1", "200일선 위 신고가": "c2", "정배열": "c3"}
 S_OPTS = {"외국인 지속 순매수": "f", "기관 지속 순매수": "o"}
 M_OPTS = {"1조 이상 투자·수주": "big", "해외 대기업 수주·언급": "glob"}
@@ -81,14 +87,17 @@ S_INV = {v: k for k, v in S_OPTS.items()}
 M_INV = {v: k for k, v in M_OPTS.items()}
 E_INV = {v: k for k, v in E_OPTS.items()}
 
+PH_LABEL = {"strong": "강한 상승", "pressure": "상승 속 눌림", "correction": "조정",
+            "broken": "추세 이탈", "down": "하락", "rebound": "반등 시도", "na": "자료 부족"}
+
 SORTS = {
-    "점수 높은 순": (["sc", "pct"], [False, False]),
-    "등락률 높은 순": (["pct", "sc"], [False, False]),
-    "등락률 낮은 순": (["pct", "sc"], [True, False]),
-    "거래대금 많은 순": (["tval", "sc"], [False, False]),
-    "신고가 가까운 순": (["c2x", "sc"], [False, False]),
-    "외국인 순매수 순": (["fsum", "sc"], [False, False]),
-    "시가총액 순": (["mcap", "sc"], [False, False]),
+    "점수 순": (["sc", "pct"], [False, False]),
+    "등락률 순": (["pct", "sc"], [False, False]),
+    "하락률 순": (["pct", "sc"], [True, False]),
+    "거래대금 순": (["tval", "sc"], [False, False]),
+    "시총 순": (["mcap", "sc"], [False, False]),
+    "신고가 근접": (["c2x", "sc"], [False, False]),
+    "외국인 순매수": (["fsum", "sc"], [False, False]),
     "이름 순": (["name"], [True]),
 }
 
@@ -96,125 +105,259 @@ SORTS = {
 # ================================================================ 스타일
 CSS = """
 <style>
+@import url("https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap");
 :root{
-  --paper:#141310; --card:#1c1a15; --card2:#232019; --ink:#ece4d2; --ink2:#b7ad97;
-  --mute:#8c8474; --line:#33302a; --line2:#282520; --brass:#c9a86b; --brass2:#8b6a37;
-  --up:#e2685c; --down:#7ea3dc; --teal:#5fb3aa;
-  --upbg:rgba(226,104,92,.14); --downbg:rgba(126,163,220,.14);
-  --brassbg:rgba(201,168,107,.13); --tealbg:rgba(95,179,170,.14);
+  --paper:#f4eee0; --card:#fbf7ec; --card2:#f7f1e2; --ink:#211e19; --ink2:#5d5546;
+  --mute:#8d8371; --line:#ded2ba; --line2:#ece3d0; --brass:#8b6a37; --brass2:#c9a86b;
+  --up:#c0392b; --down:#2b5aa8; --flat:#8d8371; --teal:#2f7f78; --warn:#a8721f;
+  --upbg:rgba(192,57,43,.10); --downbg:rgba(43,90,168,.10); --brassbg:rgba(139,106,55,.12);
+  --tealbg:rgba(47,127,120,.10); --warnbg:rgba(168,114,31,.10);
+  --sh:0 1px 2px rgba(70,52,20,.05), 0 10px 26px rgba(70,52,20,.055);
+  --serif:"Hahmlet","Nanum Myeongjo",Georgia,serif;
+  --sans:Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 }
-[data-testid="stAppViewContainer"]{background:var(--paper);}
-[data-testid="stSidebar"]{background:#181611;border-right:1px solid var(--line);}
-[data-testid="stSidebar"] .block-container{padding-top:1.1rem;}
-.block-container{padding-top:1.1rem;padding-bottom:3rem;max-width:1320px;}
-h1,h2,h3,h4{letter-spacing:-.02em;color:var(--ink);}
-hr{border-color:var(--line);}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;}
+html,body{background:var(--paper)!important;color:var(--ink)!important;font-family:var(--sans)!important}
+[data-testid="stAppViewContainer"]{
+  background-color:var(--paper)!important;
+  background-image:repeating-linear-gradient(to bottom,transparent 0 27px,rgba(139,106,55,.05) 27px 28px);
+}
+[data-testid="stHeader"]{background:transparent!important;height:0}
+[data-testid="stDecoration"]{display:none}
+[data-testid="stToolbar"]{right:8px}
+[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"]{display:none!important}
+[data-testid="stAppDeployButton"]{display:none}
+footer{display:none}
+.block-container{max-width:1080px!important;padding:1.2rem 16px 2.4rem!important}
+h1,h2,h3,h4,h5{font-family:var(--serif);color:var(--ink);letter-spacing:-.02em}
+p,li,span,label,div{letter-spacing:-.01em}
+hr{border-color:var(--line)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--mute)}
 
-/* 브랜드 */
-.brand{display:flex;gap:10px;align-items:center;margin:2px 0 14px;}
-.brand .bk{width:34px;height:34px;border-radius:9px;background:linear-gradient(145deg,#c9a86b,#8b6a37);
-  display:grid;place-items:center;font-size:17px;color:#1b1812;box-shadow:0 2px 8px rgba(0,0,0,.35);}
-.brand .bt{font-size:15.5px;font-weight:700;letter-spacing:-.02em;color:var(--ink);line-height:1.15;}
-.brand .bs{font-size:10.5px;color:var(--mute);letter-spacing:.06em;margin-top:1px;}
+/* ---------- 브랜드 바 ---------- */
+.bar{display:flex;align-items:center;gap:10px;padding:2px 2px 12px}
+.bar .seal{width:34px;height:34px;border-radius:8px;flex:0 0 auto;background:var(--brass);
+  color:#fdf8ec;display:grid;place-items:center;font-family:var(--serif);font-size:19px;line-height:1;
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.28)}
+.bar .brand{font-family:var(--serif);font-size:18px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.bar .brand em{display:block;font-style:normal;font-family:var(--mono);font-size:10.5px;
+  color:var(--mute);letter-spacing:.03em;font-weight:400;margin-top:2px}
 
-/* 페이지 헤드 */
-.phead{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 14px;}
-.phead h1{font-size:23px;margin:0;line-height:1.15;}
-.phead .psub{font-size:12.5px;color:var(--mute);margin-bottom:2px;}
-.phead .sp{flex:1;}
-.tag{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ink2);
-  background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;}
-.tag b{color:var(--brass);font-weight:600;}
+/* ---------- 상단 탭 ---------- */
+.st-key-nav{padding:0 0 8px;border-bottom:1px solid var(--line2);margin-bottom:12px}
+.st-key-nav [data-testid="stHorizontalBlock"]{gap:2px!important}
+.st-key-nav button{background:transparent!important;border:0!important;border-bottom:2px solid transparent!important;
+  border-radius:0!important;color:var(--mute)!important;font-family:var(--sans)!important;
+  font-size:13px!important;font-weight:600!important;padding:8px 2px 9px!important;min-height:0!important;
+  width:100%;box-shadow:none!important;white-space:nowrap;overflow:hidden;letter-spacing:-.03em}
+.st-key-nav button:hover{color:var(--ink2)!important;background:rgba(139,106,55,.06)!important}
+.st-key-nav button[kind="primary"],.st-key-nav button[data-testid*="BaseButton-primary"]{
+  border-bottom:2px solid var(--brass)!important;color:var(--ink)!important}
 
-/* 지수 카드 */
-.idx{background:linear-gradient(160deg,#201d17 0%,#191712 100%);border:1px solid var(--line);
-  border-radius:14px;padding:14px 16px 12px;position:relative;overflow:hidden;}
-.idx:before{content:"";position:absolute;inset:0 0 auto 0;height:2px;
-  background:linear-gradient(90deg,var(--brass),transparent 70%);opacity:.8;}
-.idx .ih{display:flex;justify-content:space-between;align-items:center;gap:8px;}
-.idx .nm{font-size:13.5px;font-weight:600;color:var(--ink2);letter-spacing:.02em;}
-.idx .val{font-size:27px;font-weight:700;margin:7px 0 1px;letter-spacing:-.02em;color:var(--ink);}
-.idx .val em{font-size:13px;font-style:normal;font-weight:600;margin-left:8px;}
-.idx .chg{font-size:12px;color:var(--mute);}
-.idx .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;}
-.idx .chips span{font-size:10.5px;border-radius:6px;padding:2.5px 6px;border:1px solid var(--line2);color:var(--mute);}
-.idx .chips span.on{color:var(--ink2);border-color:#3d382e;background:#221f18;}
-.idx .foot{font-size:10.5px;color:var(--mute);margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;}
+/* ---------- 새로고침 (오른쪽 위) ---------- */
+.st-key-refresh{display:flex;justify-content:flex-end;margin-top:-48px;padding-right:38px;
+  position:relative;z-index:3}
+.st-key-refresh button{border:1px solid var(--line)!important;background:var(--card)!important;
+  color:var(--ink2)!important;border-radius:999px!important;padding:5px 12px!important;
+  font-size:12px!important;font-weight:600!important;min-height:0!important;box-shadow:none!important}
+.st-key-refresh button:hover{border-color:var(--brass2)!important;color:var(--brass)!important}
 
-/* 국면 배지 */
-.phase{font-size:10.5px;font-weight:700;border-radius:999px;padding:3.5px 9px;letter-spacing:.02em;white-space:nowrap;}
-.phase.strong{color:#f0b7b0;background:var(--upbg);border:1px solid rgba(226,104,92,.35);}
-.phase.pressure{color:#e3c894;background:var(--brassbg);border:1px solid rgba(201,168,107,.35);}
-.phase.correction{color:#c7c0b2;background:#242118;border:1px solid var(--line);}
-.phase.rebound{color:#a9dbd4;background:var(--tealbg);border:1px solid rgba(95,179,170,.32);}
-.phase.down,.phase.broken{color:#b8cdee;background:var(--downbg);border:1px solid rgba(126,163,220,.32);}
-.phase.na{color:var(--mute);background:#201e19;border:1px solid var(--line);}
+/* ---------- 카드 컨테이너 (border=True + key="card_...") ---------- */
+[class*="st-key-card_"],[data-testid="stVerticalBlockBorderWrapper"]{
+  background:var(--card)!important;border:1px solid var(--line2)!important;
+  border-radius:16px!important;box-shadow:var(--sh)}
+[data-testid="stExpander"] details{border:1px solid var(--line2)!important;border-radius:12px!important;
+  background:var(--card)!important;box-shadow:none!important}
+[data-testid="stExpander"] summary{font-size:12.5px!important;color:var(--ink2)!important;font-weight:600!important}
 
-/* 단계 카드 */
-.stage{display:flex;align-items:center;gap:8px;margin:0 0 2px;}
-.stage .snum{width:19px;height:19px;border-radius:6px;background:var(--brass);color:#1b1812;
-  font-size:11px;font-weight:800;display:grid;place-items:center;}
-.stage b{font-size:14.5px;color:var(--ink);}
-.stage i{font-style:normal;font-size:11px;color:var(--brass);letter-spacing:.04em;}
-.stage .sd{font-size:10.5px;color:var(--mute);margin-left:2px;}
-.stage-note{font-size:10.5px;color:var(--mute);margin:2px 0 0;}
+/* ---------- 섹션 제목 ---------- */
+.sec-h{display:flex;align-items:baseline;gap:8px;margin:20px 2px 9px}
+.sec-h h2{font-family:var(--serif);font-size:16px;margin:0;letter-spacing:-.02em}
+.sec-h span{font-size:11.5px;color:var(--mute)}
+.sec-h .ln{flex:1;height:1px;background:var(--line);margin-bottom:4px}
 
-/* 퍼널 */
-.funnel{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap;margin:2px 0 12px;}
-.fstep{flex:1;min-width:92px;background:var(--card);border:1px solid var(--line);border-radius:10px;
-  padding:8px 10px;position:relative;}
-.fstep .fl{font-size:10px;color:var(--mute);letter-spacing:.05em;}
-.fstep .fv{font-size:18px;font-weight:700;color:var(--ink);line-height:1.2;margin-top:1px;}
-.fstep .fd{font-size:10px;color:var(--mute);}
-.fstep.on{border-color:#4a4130;background:#201d17;}
-.fstep.on .fv{color:var(--brass);}
-.farrow{display:grid;place-items:center;color:#4d4636;font-size:15px;padding:0 1px;}
+/* ---------- 스캔 띠 ---------- */
+.scanbar{display:grid;gap:7px;margin:2px 0 4px}
+@media(min-width:640px){.scanbar{grid-template-columns:1fr 1fr}}
+.scanbar .sb{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px dashed var(--line);
+  border-radius:10px;background:var(--card);font-size:12px;color:var(--ink2)}
+.scanbar .sb b{font-size:10.5px;font-weight:700;letter-spacing:.02em;border-radius:5px;padding:2px 6px;
+  background:var(--brassbg);color:var(--brass)}
+.scanbar .sb.live b{background:var(--tealbg);color:var(--teal)}
+.scanbar .sb span{font-family:var(--mono);font-size:11.5px;color:var(--mute)}
 
-/* 점수 점 */
-.dots{display:inline-flex;gap:4px;}
-.dot{width:17px;height:17px;border-radius:5px;border:1px solid var(--line);color:#5b5445;
-  font-size:9.5px;display:grid;place-items:center;background:#1b1915;}
-.dot.on{background:var(--brass);border-color:var(--brass);color:#1b1812;font-weight:700;}
+/* ---------- 지수 카드 ---------- */
+.st-key-idxgrid{display:grid;gap:10px;grid-template-columns:1fr}
+@media(min-width:760px){.st-key-idxgrid{grid-template-columns:1fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line2);border-radius:16px;box-shadow:var(--sh)}
+.idx{padding:14px 15px 12px;cursor:pointer;position:relative;overflow:hidden}
+.idx.sel{border-color:var(--brass2);box-shadow:0 0 0 1px var(--brass2),var(--sh)}
+.idx .top{display:flex;align-items:center;gap:8px}
+.idx .nm{font-family:var(--serif);font-weight:700;font-size:15px}
+.idx .val{font-family:var(--mono);font-size:23px;font-weight:600;letter-spacing:-.03em;margin:6px 0 1px}
+.idx .chg{font-size:12.5px;font-weight:600;font-family:var(--mono)}
+.idx .why{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:9px;font-size:11px;color:var(--mute)}
+.phase{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid;
+  white-space:nowrap;margin-left:auto;font-family:var(--sans)}
+.ph-strong{color:var(--up);border-color:var(--up);background:var(--upbg)}
+.ph-pressure{color:var(--warn);border-color:var(--warn);background:var(--warnbg)}
+.ph-correction{color:var(--ink2);border-color:var(--line);background:transparent}
+.ph-broken{color:var(--down);border-color:var(--down);background:var(--downbg)}
+.ph-down{color:var(--down);border-color:var(--down);background:var(--downbg)}
+.ph-rebound{color:var(--teal);border-color:var(--teal);background:var(--tealbg)}
+.ph-na{color:var(--mute);border-color:var(--line);background:transparent}
 
-/* 차트북 헤더 */
-.bkhead{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;padding:2px 0 10px;border-bottom:1px solid var(--line);}
-.bkhead h2{margin:0;font-size:22px;}
-.bkhead .sub{font-size:11.5px;color:var(--mute);margin-top:3px;}
-.bkhead .px{margin-left:auto;text-align:right;}
-.bkhead .px b{font-size:24px;letter-spacing:-.02em;}
-.bkhead .px span{font-size:13px;margin-left:7px;font-weight:600;}
+/* ---------- 점수 분포 ---------- */
+.dist{display:flex;gap:4px;height:56px;align-items:flex-end}
+.dcol{flex:1;text-align:center}
+.dbar{border-radius:4px 4px 0 0;margin:0 6px}
+.dlab{font-size:9px;color:var(--mute);margin-top:3px}
+.dval{font-size:9.5px;color:var(--ink2)}
+.dnote{font-size:10.5px;color:var(--mute);margin-top:5px}
 
-/* 뉴스 */
-.news{display:flex;flex-direction:column;gap:0;}
-.news a,.news .ni{display:block;text-decoration:none;border-bottom:1px solid var(--line2);padding:8px 2px;}
-.news a:hover{background:#1e1b16;}
-.news .nt{font-size:12.8px;color:var(--ink);line-height:1.45;}
-.news .nm2{font-size:10.5px;color:var(--mute);margin-top:3px;display:flex;gap:8px;align-items:center;}
-.news .tg{font-size:9.5px;border-radius:4px;padding:1px 5px;border:1px solid var(--line);}
-.news .tg.big{color:#e3c894;border-color:rgba(201,168,107,.4);background:var(--brassbg);}
-.news .tg.glob{color:#a9dbd4;border-color:rgba(95,179,170,.4);background:var(--tealbg);}
+/* ---------- 목록 행 ---------- */
+.rowcard{text-align:left;width:100%;border:1px solid var(--line2);background:var(--card);
+  border-radius:12px;padding:9px 11px;margin:0 0 7px;cursor:pointer}
+.rowcard:hover{background:var(--card2)}
+.rowcard.pinned{border-color:var(--brass2);box-shadow:0 0 0 1px var(--brass2) inset}
+.rl{display:flex;align-items:center;gap:9px}
+.score{width:30px;height:30px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;
+  font-family:var(--mono);font-size:12.5px;font-weight:700;border:1.5px solid var(--line);
+  color:var(--mute);background:transparent}
+.score.s5{border-color:var(--brass);color:var(--brass);background:var(--brassbg)}
+.score.s4{border-color:var(--brass2);color:var(--brass)}
+.rid{min-width:0;flex:1}
+.rid b{font-size:14.5px;font-weight:700;letter-spacing:-.02em;display:block;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.rid em{font-style:normal;font-size:10.5px;color:var(--mute)}
+.rp{text-align:right;flex:0 0 auto}
+.rp b{display:block;font-family:var(--mono);font-size:14px;font-weight:600}
+.rp span{font-size:11.5px;font-weight:600;font-family:var(--mono)}
+.rr{display:flex;align-items:center;gap:7px;margin-top:6px;padding-left:39px;flex-wrap:wrap}
+.dots{display:inline-flex;gap:3px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--line);display:inline-block}
+.dot.on{background:var(--brass)}
+.dot[data-l="차"].on{background:var(--brass)}
+.dot[data-l="수"].on{background:var(--teal)}
+.dot[data-l="재"].on{background:var(--up)}
+.dot[data-l="시"].on{background:var(--warn)}
+.dot[data-l="실"].on{background:var(--down)}
+.rmeta{font-size:11px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.bar-line{flex:1;height:3px;background:var(--line2);border-radius:3px;overflow:hidden;min-width:40px}
+.bar-line i{display:block;height:100%;border-radius:3px;opacity:.6}
+.hotmark{color:var(--brass);font-size:10px;font-weight:600;font-family:var(--sans)}
+.empty{font-size:12.5px;color:var(--mute);padding:14px 4px;text-align:center}
+.listfoot{text-align:center;font-size:11px;color:var(--mute);padding:6px 0 2px}
 
-/* 관심종목 버튼 영역 */
-.wl{display:flex;flex-direction:column;gap:4px;}
+/* 행 전체를 누를 수 있게 하는 투명 버튼 (r_ 로 시작하는 컨테이너) */
+[class*="st-key-r_"]{position:relative!important;margin:0!important}
+[class*="st-key-r_"] [data-testid="stButton"]{position:absolute!important;inset:0!important;
+  z-index:4;margin:0!important;width:100%!important;height:100%!important}
+[class*="st-key-r_"] button{position:absolute!important;inset:0!important;width:100%!important;
+  height:100%!important;opacity:0!important;border:0!important;background:transparent!important;
+  padding:0!important;min-height:0!important;cursor:pointer;box-shadow:none!important;
+  color:transparent!important}
+[class*="st-key-r_"]:hover .rowcard,[class*="st-key-r_"]:hover .bk{background:var(--card2)}
+.st-key-list{gap:0!important}
+.st-key-list [data-testid="stVerticalBlock"]{gap:0!important}
 
-/* 조합 카드 */
-.combo{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:11px 13px;}
-.combo .ch{display:flex;gap:8px;align-items:center;}
-.combo .ch b{font-size:13.5px;color:var(--ink);}
-.combo .ch em{font-size:10.5px;color:var(--mute);font-style:normal;margin-left:auto;}
-.combo .cs{font-size:11.5px;color:var(--ink2);margin-top:6px;line-height:1.5;}
+/* ---------- 필터 ---------- */
+.st-key-fgrid{display:grid;gap:9px}
+@media(min-width:760px){.st-key-fgrid{grid-template-columns:1fr 1fr}}
+.fh{display:flex;align-items:center;gap:7px;margin:0 0 6px}
+.fh .n{width:19px;height:19px;border-radius:50%;background:var(--brass);color:#fdf8ec;
+  font-size:10.5px;font-weight:700;display:grid;place-items:center;flex:0 0 auto}
+.fh b{font-family:var(--serif);font-size:14px}
+.fh i{font-style:normal;font-size:11px;color:var(--mute)}
+.fnote{font-size:10.5px;color:var(--mute);margin-top:4px;line-height:1.45}
+.sumline{font-size:11.5px;color:var(--mute);margin:2px 0 8px}
+.sumline b{color:var(--ink2)}
+.listhead{display:flex;align-items:center;gap:8px;margin:2px 2px 8px;flex-wrap:wrap}
+.listhead .cnt{font-size:12.5px;color:var(--ink2);font-weight:600}
+.listhead .cnt b{font-family:var(--mono);color:var(--ink);font-size:14px}
 
-/* 각주 */
-.foot-note{font-size:10.5px;color:var(--mute);line-height:1.6;margin-top:16px;
-  border-top:1px solid var(--line);padding-top:10px;}
+/* ---------- 차트북 카드 ---------- */
+.st-key-bookgrid,.st-key-bookgrid2,.st-key-fgrid,.st-key-idxgrid{display:grid;gap:9px}
+.st-key-bookgrid>[data-testid="stElementContainer"],.st-key-bookgrid2>[data-testid="stElementContainer"],
+.st-key-fgrid>[data-testid="stElementContainer"],.st-key-idxgrid>[data-testid="stElementContainer"]{min-width:0}
+@media(min-width:700px){.st-key-bookgrid,.st-key-bookgrid2{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:1000px){.st-key-bookgrid,.st-key-bookgrid2{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:760px){.st-key-fgrid{grid-template-columns:1fr 1fr}}
+.st-key-bookgrid{gap:9px}
+.bk{padding:10px 11px 9px;cursor:pointer;display:flex;flex-direction:column;gap:5px}
+.bk .nm{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.bk .nm em{font-style:normal;font-size:10px;color:var(--mute);font-weight:400;display:block}
+.bk .pv{font-family:var(--mono);font-size:14.5px;font-weight:600}
+.bk .pc{font-size:11px;font-weight:600;font-family:var(--mono)}
+.bk svg{width:100%;height:34px;display:block;margin:1px 0}
+.bk .mam{font-size:9.5px;letter-spacing:.02em;display:flex;gap:6px;color:var(--mute);font-family:var(--mono)}
+.bk .bksum{font-size:9.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  border-top:1px dashed var(--line2);padding-top:4px;margin-top:1px}
+
+/* ---------- 상세 패널 ---------- */
+.grab{width:38px;height:4px;border-radius:4px;background:var(--line);margin:2px auto 10px}
+.sh-h{display:flex;align-items:flex-start;gap:10px}
+.sh-h .t{flex:1;min-width:0}
+.sh-h h3{font-family:var(--serif);font-size:19px;margin:0;letter-spacing:-.02em}
+.sh-h .sub{font-size:11.5px;color:var(--mute);font-family:var(--mono);margin-top:2px}
+.sh-h .px{text-align:right}
+.sh-h .px b{font-family:var(--mono);font-size:19px;display:block}
+.sh-h .px span{font-size:12.5px;font-weight:600;font-family:var(--mono)}
+.pillrow{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+.pill{font-size:10.5px;font-weight:600;border:1px solid var(--line);border-radius:999px;
+  padding:3px 8px;color:var(--mute);font-family:var(--sans)}
+.pill.on{border-color:var(--brass);color:var(--brass);background:var(--brassbg)}
+table.tbl{width:100%;border-collapse:collapse;font-size:12px;margin:2px 0 4px}
+table.tbl th,table.tbl td{padding:6px 4px;text-align:right;border-bottom:1px solid var(--line2);
+  font-family:var(--mono);font-variant-numeric:tabular-nums}
+table.tbl th{font-weight:600;color:var(--mute);font-size:10.5px;letter-spacing:.02em;font-family:var(--sans)}
+table.tbl th:first-child,table.tbl td:first-child{text-align:left;font-family:var(--sans)}
+.news{display:grid;gap:8px}
+.news a{color:inherit;text-decoration:none;display:block;padding:8px 10px;border:1px solid var(--line2);
+  border-radius:10px;background:var(--card2)}
+.news a:hover{border-color:var(--brass2)}
+.news .nt{font-size:12.5px;line-height:1.4;font-weight:600}
+.news .nm2{font-size:10px;color:var(--mute);font-family:var(--mono);margin-top:3px;display:flex;
+  gap:6px;flex-wrap:wrap}
+.tag{font-family:var(--sans);font-weight:700;padding:1px 5px;border-radius:4px;font-size:9.5px;letter-spacing:.02em}
+.tag.big{background:var(--upbg);color:var(--up)}
+.tag.glob{background:var(--downbg);color:var(--down)}
+
+/* ---------- 각주 ---------- */
+.foot{font-size:10.5px;color:var(--mute);text-align:center;padding:18px 10px 4px;line-height:1.6}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12px;margin:6px 0}
+.kv dt{color:var(--mute)}
+.kv dd{margin:0;font-family:var(--mono);text-align:right}
+.combo{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line2);
+  border-radius:12px;background:var(--card);margin-bottom:7px}
+.combo .ci{flex:1;min-width:0}
+.combo .cd{font-size:10.5px;color:var(--mute);font-family:var(--mono)}
+.combo .cf{font-size:12px;color:var(--ink2);margin-top:2px;line-height:1.4}
+.combo .cr{text-align:right;flex:0 0 auto}
+.combo .cr b{display:block;font-family:var(--mono);font-size:14px}
+.combo .cr span{font-size:10px;color:var(--mute)}
 
 /* 스트림릿 기본 요소 다듬기 */
-div[data-testid="stVerticalBlockBorderWrapper"]{background:var(--card);}
-div[data-testid="stMetric"]{background:transparent;}
-.stButton button{border-radius:8px;}
-.stDownloadButton button{border-radius:8px;}
-div[data-testid="stTabs"] button{font-size:13px;}
+.stButton button{border-radius:8px;font-family:var(--sans)}
+.stDownloadButton button{border-radius:8px;font-family:var(--sans)}
+[data-testid="stTextInput"] input,[data-testid="stTextArea"] textarea,[data-testid="stSelectbox"] div[data-baseweb="select"]{
+  background:var(--card)!important;border-radius:10px!important}
+[data-testid="stTextArea"] textarea{font-size:13.5px;line-height:1.6}
+[data-testid="stDataFrame"]{border:1px solid var(--line2);border-radius:12px;overflow:hidden}
+.stDownloadButton button[data-testid="stBaseButton-secondary"],
+[data-testid="stBaseButton-secondary"]{background:var(--card);border-color:var(--line);color:var(--ink2)}
+.stAlert{border-radius:10px;font-size:12.5px}
+[data-testid="stCaptionContainer"]{color:var(--mute)}
+@media(max-width:640px){
+  .block-container{padding:.9rem 12px 2rem!important}
+  .bar{padding-bottom:8px}
+  .bar .brand{font-size:16.5px}
+  .st-key-refresh{margin-top:-44px;padding-right:32px}
+  .st-key-nav button{font-size:11.5px!important;padding:7px 0 8px!important}
+  .sec-h{margin:16px 2px 8px}
+  .idx .val{font-size:21px}
+}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -273,6 +416,48 @@ def f_pct(v, digits=2, sign=True):
     return f"{v:+.{digits}f}%" if sign else f"{v:.{digits}f}%"
 
 
+def f_yoy(v, digits=1):
+    """YoY 증가율 — 소수점 한 자리."""
+    if v is None:
+        return "—"
+    try:
+        if pd.isna(v):
+            return "—"
+    except Exception:
+        return "—"
+    return f"{v:+.{digits}f}%"
+
+
+def f_eok(v_won):
+    """원 단위 시가총액 → '1.2조' / '7,985억'."""
+    if v_won is None:
+        return "—"
+    try:
+        if pd.isna(v_won) or not v_won:
+            return "—"
+    except Exception:
+        return "—"
+    eok = float(v_won) / 1e8
+    if eok >= 10000:
+        return f"{eok / 10000:,.1f}조"
+    return f"{eok:,.0f}억"
+
+
+def f_eok2(v_eok):
+    """억 단위 값(거래대금) → '2.05조' / '1,307억'."""
+    if v_eok is None:
+        return "—"
+    try:
+        if pd.isna(v_eok) or not v_eok:
+            return "—"
+    except Exception:
+        return "—"
+    v = float(v_eok)
+    if v >= 10000:
+        return f"{v / 10000:,.2f}조"
+    return f"{v:,.0f}억"
+
+
 def pct_color(v):
     if v is None:
         return MUTE
@@ -282,6 +467,18 @@ def pct_color(v):
     except Exception:
         pass
     return UP if v > 0 else (DOWN if v < 0 else MUTE)
+
+
+def cx(v):
+    """등락 방향 클래스."""
+    if v is None:
+        return "flat"
+    try:
+        if pd.isna(v):
+            return "flat"
+    except Exception:
+        return "flat"
+    return "up" if v > 0 else ("down" if v < 0 else "flat")
 
 
 def esc(s):
@@ -368,22 +565,24 @@ def market_phase(closes, vols):
 
 def plot_layout(fig, height=320, legend=True):
     fig.update_layout(
-        template="plotly_dark",
         height=height,
-        margin=dict(l=6, r=6, t=26, b=6),
+        margin=dict(l=4, r=4, t=24, b=4),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="system-ui, -apple-system, 'Malgun Gothic', sans-serif",
+        font=dict(family="Pretendard, -apple-system, 'Malgun Gothic', sans-serif",
                   size=11.5, color=INK2),
         hovermode="x unified",
+        hoverlabel=dict(bgcolor=CARD, bordercolor=LINE, font=dict(color=INK, size=11)),
         showlegend=legend,
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0,
-                    font=dict(size=10), bgcolor="rgba(0,0,0,0)"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0,
+                    font=dict(size=10, color=MUTE), bgcolor="rgba(0,0,0,0)"),
         dragmode=False,
     )
-    fig.update_xaxes(gridcolor="rgba(255,255,255,.045)", zeroline=False,
-                     showspikes=False, rangeslider_visible=False)
-    fig.update_yaxes(gridcolor="rgba(255,255,255,.06)", zeroline=False)
+    fig.update_xaxes(gridcolor="rgba(139,106,55,.10)", zeroline=False,
+                     showspikes=False, rangeslider_visible=False,
+                     tickfont=dict(size=10, color=MUTE), linecolor=LINE)
+    fig.update_yaxes(gridcolor="rgba(139,106,55,.10)", zeroline=False,
+                     tickfont=dict(size=10, color=MUTE), side="right")
     return fig
 
 
@@ -631,17 +830,21 @@ def init_state():
     ss.setdefault("live_at", 0)
     ss.setdefault("live_nonce", 0)
     ss.setdefault("book_code", PIN_CODE)
+    ss.setdefault("book_open", False)
     ss.setdefault("flash", None)
     ss.setdefault("bt", {})
-    ss.setdefault("table_pick", None)
     ss.setdefault("detail_code", None)
     ss.setdefault("detail_dismissed", False)
+    ss.setdefault("n_show", 50)
+    ss.setdefault("m_which", "코스피")
+    ss.setdefault("m_period", "6M")
+    ss.setdefault("sec_all", False)
 
 
 def default_filters():
     return {"c": [], "cm": "or", "s": [], "sm": "or", "mat": [], "hot": False,
             "sec": [], "e": [], "q": "", "min": 0, "min_tval": 100, "min_mcap": 4000,
-            "sort": "점수 높은 순", "n": 100}
+            "sort": "점수 순"}
 
 
 def apply_pending():
@@ -663,16 +866,20 @@ def apply_pending():
         ss["f_min"] = int(pf.get("min", 0) or 0)
         ss["f_min_tval"] = int(pf.get("min_tval", 100) or 0)
         ss["f_min_mcap"] = int(pf.get("min_mcap", 4000) or 0)
-        ss["f_sort"] = pf.get("sort") or "점수 높은 순"
+        ss["f_sort"] = pf.get("sort") or "점수 순"
         ss["F"] = dict(default_filters(), **pf)
+        ss["n_show"] = 50
     pc = ss.pop("_pending_code", None)
     if pc:
         ss["book_code"] = pc
+        ss["book_open"] = True
 
 
 def navigate(page: str, code: str | None = None, filters: dict | None = None):
     ss = st.session_state
     ss["_pending_nav"] = page
+    ss["detail_code"] = None
+    ss["detail_dismissed"] = False
     if code:
         ss["_pending_code"] = code
     if filters is not None:
@@ -701,7 +908,7 @@ def show_flash():
 
 # ================================================================ 필터 계산
 def stage_masks(df: pd.DataFrame, F: dict):
-    """차 → 수 → 재 → 시 → 실 순서로 누적 마스크. 반환: (masks, labels)."""
+    """차 → 수 → 재 → 시 → 실 순서로 누적 마스크."""
     masks = []
     m = pd.Series(True, index=df.index)
     masks.append(m.copy())  # 시작
@@ -776,7 +983,7 @@ def apply_filters(df: pd.DataFrame, F: dict):
     if mm_cap > 0:
         m &= (df["mcap"].fillna(0) / 1e8) >= mm_cap
     out = df[m].copy()
-    key, asc = SORTS.get(F.get("sort") or "점수 높은 순", SORTS["점수 높은 순"])
+    key, asc = SORTS.get(F.get("sort") or "점수 순", SORTS["점수 순"])
     cols = [k for k in key if k in out.columns]
     if cols:
         out = out.sort_values(cols, ascending=asc).reset_index(drop=True)
@@ -786,91 +993,32 @@ def apply_filters(df: pd.DataFrame, F: dict):
 
 def filter_summary(F: dict):
     parts = []
-    short_c = {"c1": "강한 돌파", "c2": "신고가", "c3": "정배열"}
+    short_c = {"c1": "200일선 돌파", "c2": "신고가", "c3": "정배열"}
     if F.get("c"):
-        parts.append("차 " + "+".join(short_c.get(k, k) for k in F["c"])
-                     + (" (모두)" if F.get("cm") == "and" else ""))
+        parts.append("차(" + "+".join(short_c.get(k, k) for k in F["c"]) + ")")
     if F.get("s"):
-        parts.append("수 " + "+".join("외국인" if k == "f" else "기관" for k in F["s"])
-                     + (" (모두)" if F.get("sm") == "and" else ""))
+        parts.append("수(" + "+".join("외국인" if k == "f" else "기관" for k in F["s"]) + ")")
     if F.get("mat"):
-        parts.append("재 " + "+".join("1조" if k == "big" else "해외" for k in F["mat"]))
+        parts.append("재(" + "+".join("1조" if k == "big" else "해외" for k in F["mat"]) + ")")
     if F.get("hot"):
-        parts.append("시 단체 상승")
+        parts.append("시(상승업종)")
     if F.get("sec"):
         secs = F["sec"]
-        parts.append("시 " + ", ".join(secs[:3]) + (" 외 %d" % (len(secs) - 3) if len(secs) > 3 else ""))
+        parts.append("시(" + ", ".join(secs[:2]) + (" 외 %d" % (len(secs) - 2) if len(secs) > 2 else "") + ")")
     if F.get("e"):
-        parts.append("실 " + "+".join({"rev": "매출", "op": "영업익", "turn": "흑전"}[k] for k in F["e"]))
+        parts.append("실(" + "+".join({"rev": "매출", "op": "영업익", "turn": "흑전"}[k] for k in F["e"]) + ")")
     if F.get("min"):
         parts.append("%d점↑" % int(F["min"]))
     if F.get("min_tval"):
-        parts.append("거래대금 %s억↑" % f"{int(F['min_tval']):,}")
+        parts.append("거래대금 %s↑" % f"{int(F['min_tval']):,}억")
     if F.get("min_mcap"):
-        parts.append("시총 %s억↑" % f"{int(F['min_mcap']):,}")
+        parts.append("시총 %s↑" % f"{int(F['min_mcap']):,}억")
     if F.get("q"):
         parts.append("'%s'" % F["q"])
-    return " · ".join(parts) if parts else "조건 없음 (전 종목)"
+    return " · ".join(parts) if parts else "조건 없음(전체)"
 
 
-# ================================================================ 표시용 데이터
-DOT_CHARS = ["차", "수", "재", "시", "실"]
-
-
-def table_frame(df: pd.DataFrame):
-    out = pd.DataFrame({
-        "순위": df["rank"] if "rank" in df.columns else range(1, len(df) + 1),
-        "종목명": df["name"], "코드": df["code"], "업종": df["sector"],
-        "현재가": df["price"], "등락률": df["pct"], "점수": df["sc"],
-        "차": df["d0"].map({1: "●", 0: ""}),
-        "수": df["d1"].map({1: "●", 0: ""}),
-        "재": df["d2"].map({1: "●", 0: ""}),
-        "시": df["d3"].map({1: "●", 0: ""}),
-        "실": df["d4"].map({1: "●", 0: ""}),
-        "거래대금(억)": df["tval"], "시총(억)": (df["mcap"] / 1e8).round(0),
-        "외국인5일(주)": df["fsum"],
-        "매출YoY": df["rev"], "영업익YoY": df["op"], "전고점대비": df["c2x"],
-    })
-    return out
-
-
-def style_table(df: pd.DataFrame):
-    fmt = {
-        "순위": "{:.0f}", "현재가": "{:,.0f}", "점수": "{:.0f}",
-        "거래대금(억)": "{:,.1f}", "시총(억)": "{:,.0f}", "외국인5일(주)": "{:,.0f}",
-        "매출YoY": "{:+.1f}", "영업익YoY": "{:+.1f}", "전고점대비": "{:+.1f}",
-    }
-
-    def _sign(v):
-        try:
-            if pd.isna(v):
-                return f"color:{MUTE}"
-        except Exception:
-            return f"color:{MUTE}"
-        return f"color:{UP};font-weight:600" if v > 0 else (
-            f"color:{DOWN};font-weight:600" if v < 0 else f"color:{MUTE}")
-
-    def _score(v):
-        try:
-            if pd.isna(v):
-                return ""
-        except Exception:
-            return ""
-        return f"color:{BRASS};font-weight:700" if v >= 3 else f"color:{INK2}"
-
-    sty = df.style.format(fmt, na_rep="—")
-    sty = sty.map(_sign, subset=["등락률", "매출YoY", "영업익YoY"])
-    sty = sty.map(_score, subset=["점수"])
-    sty = sty.set_properties(**{"font-size": "12px"})
-    return sty
-
-
-def youtube_cols():
-    return ["순위", "종목명", "코드", "업종", "현재가", "등락률", "점수",
-            "차", "수", "재", "시", "실", "거래대금(억)", "시총(억)", "외국인5일(주)",
-            "매출YoY", "영업익YoY", "전고점대비"]
-
-
+# ================================================================ 내보내기 자료
 def export_frame(df: pd.DataFrame):
     yn = {1: "O", 0: ""}
     out = pd.DataFrame({
@@ -887,7 +1035,7 @@ def export_frame(df: pd.DataFrame):
 
 
 def to_xlsx(df: pd.DataFrame, sheet="스크리너", meta=None) -> bytes:
-    from openpyxl import load_workbook
+    from openpyxl import load_workbook  # noqa: F401  (엔진 확인용)
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
@@ -943,48 +1091,21 @@ def index_chart(bundle, syms, period, compare=False):
                                  hovertemplate="%{y:,.2f}<extra>" + blk["name"] + "</extra>"))
         if len(syms) == 1:
             for n, nm, col in ((20, "20EMA", BRASS), (50, "50SMA", TEAL),
-                               (150, "150SMA", MUTE), (200, "200SMA", "#7c7464")):
+                               (150, "150SMA", MUTE), (200, "200SMA", "#a5977c")):
                 series = ema(cl, n) if n == 20 else sma(cl, n)
                 ys = series[n0:]
                 if any(v is not None for v in ys):
                     fig.add_trace(go.Scatter(x=x, y=ys, mode="lines", name=nm,
-                                             line=dict(color=col, width=1.05, dash="dot" if n >= 150 else "solid"),
+                                             line=dict(color=col, width=1.05,
+                                                       dash="dot" if n >= 150 else "solid"),
                                              hovertemplate="%{y:,.2f}<extra>" + nm + "</extra>"))
-    fig.update_layout(yaxis=dict(side="right"))
     if compare:
-        fig.add_hline(y=100, line_dash="dot", line_color="#5a5344", line_width=1)
-    return plot_layout(fig, height=330)
+        fig.add_hline(y=100, line_dash="dot", line_color="#b9aa8c", line_width=1)
+    return plot_layout(fig, height=300)
 
 
-def sector_chart(sec: pd.DataFrame, top_n=16):
-    d = sec.head(top_n).iloc[::-1]
-    colors = [UP if (v or 0) > 0 else (DOWN if (v or 0) < 0 else MUTE) for v in d["avg"]]
-    fig = go.Figure(go.Bar(
-        x=d["avg"], y=d["n"], orientation="h",
-        marker=dict(color=colors, opacity=.85,
-                    line=dict(color=[BRASS if h else "rgba(0,0,0,0)" for h in d["hot"]], width=1.4)),
-        text=[f"{v:+.2f}%" if pd.notna(v) else "" for v in d["avg"]],
-        textposition="outside", textfont=dict(size=10, color=INK2),
-        hovertemplate="%{y}<br>평균 %{x:+.2f}%<extra></extra>",
-    ))
-    fig.update_layout(xaxis=dict(title=None, ticksuffix="%"))
-    return plot_layout(fig, height=max(240, 24 * len(d) + 40), legend=False)
-
-
-def score_chart(df: pd.DataFrame):
-    dist = df["sc"].value_counts().reindex(range(0, 6), fill_value=0).sort_index()
-    colors = [BRASS if i >= 3 else "#3a352b" for i in dist.index]
-    fig = go.Figure(go.Bar(
-        x=[f"{i}점" for i in dist.index], y=dist.values,
-        marker=dict(color=colors, line=dict(color="rgba(0,0,0,0)")),
-        text=dist.values, textposition="outside", textfont=dict(size=10.5, color=INK2),
-        hovertemplate="%{x} · %{y}종목<extra></extra>",
-    ))
-    fig.update_layout(yaxis=dict(visible=False))
-    return plot_layout(fig, height=210, legend=False)
-
-
-def stock_chart(bdf: pd.DataFrame, period="6M", code=""):
+def stock_chart(bdf: pd.DataFrame, period="6M"):
+    """일봉 대신 종가선 + 이동평균 — 미니앱 상세와 같은 모양."""
     if bdf is None or bdf.empty:
         return None
     p = {"3M": 63, "6M": 126, "1Y": 260}[period]
@@ -992,116 +1113,272 @@ def stock_chart(bdf: pd.DataFrame, period="6M", code=""):
     cl = bdf["c"].tolist()
     n0 = len(bdf) - len(d)
     ma = {20: ema(cl, 20), 50: sma(cl, 50), 150: sma(cl, 150), 200: sma(cl, 200)}
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.02,
-                        row_heights=[0.76, 0.24])
-    fig.add_trace(go.Candlestick(
-        x=d["d"], open=d["o"], high=d["h"], low=d["l"], close=d["c"],
-        name="일봉", increasing_line_color=UP, increasing_fillcolor=UP,
-        decreasing_line_color=DOWN, decreasing_fillcolor=DOWN,
-        line=dict(width=1), whiskerwidth=0, showlegend=False,
-        hovertext=[f"{x:,.0f}" for x in d["c"]],
-    ), row=1, col=1)
-    for n, col, width in ((20, BRASS, 1.1), (50, TEAL, 1.1), (150, MUTE, 1.0), (200, "#8d8270", 1.0)):
+    up = cl[-1] >= cl[n0]
+    line_col = UP if up else DOWN
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.03,
+                        row_heights=[0.78, 0.22])
+    fig.add_trace(go.Scatter(x=d["d"], y=d["c"], mode="lines", name="종가",
+                             line=dict(color=line_col, width=1.8),
+                             fill="tozeroy", fillcolor="rgba(192,57,43,.06)" if up else "rgba(43,90,168,.06)",
+                             hovertemplate="%{y:,.0f}<extra>종가</extra>"), row=1, col=1)
+    for n, col, width in ((20, BRASS, 1.1), (50, TEAL, 1.05),
+                          (150, MUTE, 1.0), (200, "#a5977c", 1.0)):
         ys = ma[n][n0:]
         if any(v is not None for v in ys):
             fig.add_trace(go.Scatter(x=d["d"], y=ys, mode="lines", name=f"{n}일선",
-                                     line=dict(color=col, width=width),
+                                     line=dict(color=col, width=width,
+                                               dash="dot" if n >= 150 else "solid"),
                                      hovertemplate="%{y:,.0f}<extra>" + f"{n}일선" + "</extra>"),
                           row=1, col=1)
     vcol = [UP if c >= o else DOWN for o, c in zip(d["o"], d["c"])]
     fig.add_trace(go.Bar(x=d["d"], y=d["v"], name="거래량",
-                         marker=dict(color=vcol, opacity=.35), showlegend=False,
+                         marker=dict(color=vcol, opacity=.28), showlegend=False,
                          hovertemplate="%{y:,.0f}주<extra></extra>"), row=2, col=1)
     fig.update_layout(xaxis_rangeslider_visible=False)
-    fig.update_yaxes(gridcolor="rgba(255,255,255,.06)", row=1, col=1)
-    fig.update_yaxes(gridcolor="rgba(255,255,255,.04)", row=2, col=1)
-    plot_layout(fig, height=430)
-    fig.update_layout(hovermode="x unified", margin=dict(l=6, r=6, t=24, b=4))
+    fig.update_yaxes(gridcolor="rgba(139,106,55,.10)", row=1, col=1, side="right")
+    fig.update_yaxes(gridcolor="rgba(139,106,55,.06)", row=2, col=1, side="right")
+    plot_layout(fig, height=380)
+    fig.update_layout(hovermode="x unified", margin=dict(l=4, r=4, t=22, b=4))
+    # 첫 값이 0에서 시작하지 않도록 축을 데이터에 맞춘다
+    lo = min([v for v in d["c"].tolist()] + [v for v in ma[150][n0:] if v] or [0])
+    hi = max([v for v in d["c"].tolist()] + [v for v in ma[150][n0:] if v] or [1])
+    fig.update_yaxes(range=[lo * 0.985, hi * 1.015], row=1, col=1)
     return fig
 
 
-def supply_chart(deal_rows):
-    if not deal_rows:
-        return None
-    d = pd.DataFrame(deal_rows, columns=["d", "f", "o"]).tail(5)
-    labels = [str(x)[5:].replace("-", "/") for x in d["d"]]
-    fig = go.Figure()
-    fig.add_trace(go.Bar(x=labels, y=d["f"], name="외국인",
-                         marker_color=[UP if v > 0 else DOWN for v in d["f"]],
-                         hovertemplate="%{x}<br>%{y:,.0f}주<extra>외국인</extra>"))
-    fig.add_trace(go.Bar(x=labels, y=d["o"], name="기관",
-                         marker_color=[TEAL if v > 0 else "#41566e" for v in d["o"]],
-                         hovertemplate="%{x}<br>%{y:,.0f}주<extra>기관</extra>"))
-    fig.update_layout(barmode="relative", yaxis=dict(tickformat="~s"))
-    return plot_layout(fig, height=210)
+def sparkline(vals, color, w=120, h=34):
+    """차트북 카드용 미니 선그래프 (SVG 문자열)."""
+    vals = [v for v in (vals or []) if v is not None]
+    if len(vals) < 2:
+        return ""
+    mn, mx = min(vals), max(vals)
+    if mx == mn:
+        mx = mn + 1
+    n = len(vals)
+    pts = " ".join(f"{i * w / (n - 1):.1f},{h - 3 - (v - mn) / (mx - mn) * (h - 6):.1f}"
+                   for i, v in enumerate(vals))
+    return (f'<svg viewBox="0 0 {w} {h}" preserveAspectRatio="none">'
+            f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="1.4" '
+            f'stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>')
 
 
-def backtest_chart(rows):
-    labels = [r["l"] for r in rows]
-    avgs = [r["avg"] if r["avg"] is not None else 0 for r in rows]
-    colors = [UP if v > 0 else DOWN for v in avgs]
-    fig = go.Figure(go.Bar(
-        x=avgs, y=labels, orientation="h",
-        marker_color=colors, opacity=.85,
-        text=[f"{v:+.2f}% · 승률 {r['win']:.0f}%" if r["avg"] is not None else "—"
-              for v, r in zip(avgs, rows)],
-        textposition="outside", textfont=dict(size=10.5, color=INK2),
-        hovertemplate="%{y}<br>평균 %{x:+.2f}%<extra></extra>",
-    ))
-    fig.update_layout(xaxis=dict(ticksuffix="%"))
-    return plot_layout(fig, height=250, legend=False)
+# ================================================================ HTML 조각
+def sec_h(title: str, sub: str = "") -> str:
+    return (f'<div class="sec-h"><h2>{esc(title)}</h2>'
+            f'<span>{esc(sub)}</span><div class="ln"></div></div>')
 
 
-# ================================================================ 사이드바
-def sidebar(bundle):
+def dots_html(row, gap: int = 3) -> str:
+    out = []
+    for i, ch in enumerate(DOT_CHARS):
+        on = " on" if row.get(f"d{i}") else ""
+        out.append(f'<span class="dot{on}" data-l="{ch}"></span>')
+    return f'<span class="dots" style="gap:{gap}px">' + "".join(out) + "</span>"
+
+
+def row_meta(r) -> list[str]:
+    out = []
+    if r.get("mcap"):
+        out.append("시총 " + f_eok(r.get("mcap")))
+    if r.get("tval"):
+        out.append("거래 " + f_eok2(r.get("tval")))
+    if r.get("fok"):
+        fs = int(r.get("fs") or 0)
+        out.append("외국인 " + (f"{fs}일 연속" if fs >= 3 else "5일 순매수"))
+    if r.get("ook"):
+        os_ = int(r.get("os") or 0)
+        out.append("기관 " + (f"{os_}일 연속" if os_ >= 3 else "5일 순매수"))
+    if r.get("rev") is not None and not pd.isna(r.get("rev")):
+        out.append("매출 " + f_yoy(r["rev"]))
+    if r.get("op") is not None and not pd.isna(r.get("op")):
+        out.append("영업 " + f_yoy(r["op"]))
+    if r.get("turn"):
+        out.append("흑자전환")
+    if r.get("c1"):
+        out.append("200일선 돌파" + (f" D-{int(r['c1d'])}" if r.get("c1d") is not None
+                                     and not pd.isna(r.get("c1d")) else ""))
+    if r.get("c2") and r.get("c2x") is not None and not pd.isna(r.get("c2x")):
+        out.append("신고가 " + f"{r['c2x']:+.1f}%")
+    if r.get("c3"):
+        out.append("정배열")
+    if not out:
+        out.append(r.get("sector") or "")
+    return out[:5]
+
+
+def is_watch(code: str) -> bool:
+    return str(code) in [str(c) for c in st.session_state.get("watch", [])]
+
+
+def row_html(r, live=None) -> str:
+    code = str(r["code"])
+    price = f_int(r.get("price"))
+    pct = r.get("pct")
+    if live and live.get("price"):
+        price = f_int(live["price"])
+        pct = live.get("pct")
+    sc = int(r.get("sc") or 0)
+    meta = " · ".join(row_meta(r))
+    return (
+        f'<div class="rowcard{" pinned" if is_watch(code) else ""}">'
+        f'<div class="rl"><span class="score s{sc}">{sc}</span>'
+        f'<div class="rid"><b>{esc(r.get("name"))}</b>'
+        f'<em>{esc(r.get("sector"))} · {code}</em></div>'
+        f'<div class="rp"><b>{price}</b><span class="{cx(pct)}">{f_pct(pct)}</span></div></div>'
+        f'<div class="rr">{dots_html(r)}<span class="rmeta">{esc(meta)}</span></div>'
+        f'</div>'
+    )
+
+
+def clickable(key: str, html: str, label: str = "›") -> bool:
+    """카드/행 전체를 누를 수 있게 감싼다 (투명 버튼을 카드 위에 겹침).
+
+    버튼은 CSS로 카드 위에 겹쳐 투명하게 만든다. CSS가 닿지 않는 환경에서도
+    카드 아래에 작은 ‘›’ 버튼으로 남아 눌러 쓸 수 있다.
+    """
+    with st.container(key=f"r_{key}"):
+        st.markdown(html, unsafe_allow_html=True)
+        return st.button(label, key=f"rbtn_{key}")
+
+
+def idx_card_html(bundle, sym, live, selected) -> str:
+    blk = bundle["indices"].get(sym)
+    if not blk:
+        return (f'<div class="card idx"><div class="top"><div class="nm">{esc(sym)}</div></div>'
+                f'<div class="empty">자료 없음</div></div>')
+    closes, vols = blk["closes"], blk["vols"]
+    ph = market_phase(closes[-260:], vols[-260:]) if len(closes) >= 70 else market_phase(closes, vols)
+    price = closes[-1]
+    pct = (closes[-1] / closes[-2] - 1) * 100 if len(closes) > 1 else 0
+    chg = closes[-1] - closes[-2] if len(closes) > 1 else 0
+    if live and live.get("price"):
+        price = live["price"]
+        if live.get("pct") is not None:
+            pct = live["pct"]
+        if live.get("change") is not None:
+            chg = live["change"]
+    why = [
+        "20EMA " + ("위" if ph["a20"] else "아래"),
+        "50선 " + ("위" if ph["a50"] else "아래"),
+        "150선 " + ("위" if ph["a150"] else "아래"),
+        "분산일 " + str(ph["dist"]) + "일",
+        "고점대비 " + (f"{ph['dd']:+.1f}%" if ph["dd"] is not None else "—"),
+    ]
+    arrow = "▲" if chg > 0 else ("▼" if chg < 0 else "—")
+    return (
+        f'<div class="card idx{" sel" if selected else ""}">'
+        f'<div class="top"><div class="nm">{esc(blk["name"])}</div>'
+        f'<div class="phase ph-{ph["k"]}">{esc(ph["label"])}</div></div>'
+        f'<div class="val">{price:,.2f}</div>'
+        f'<div class="chg {cx(pct)}">{arrow} {abs(chg):,.2f} · {f_pct(pct)}</div>'
+        f'<div class="why">' + "".join(f"<i>{esc(w)}</i>" for w in why) + "</div></div>"
+    )
+
+
+def dist_html(df: pd.DataFrame) -> str:
+    dist = df["sc"].value_counts().reindex(range(0, 6), fill_value=0).sort_index()
+    mx = max(int(dist.max()), 1)
+    bars = ""
+    for i, v in dist.items():
+        hgt = max(3, round(int(v) / mx * 52))
+        color = "var(--brass)" if i >= 4 else ("var(--brass2)" if i >= 3 else "var(--line)")
+        bars += (f'<div class="dcol"><div class="dbar" style="height:{hgt}px;background:{color};'
+                 f'opacity:{1 if i >= 3 else .55}"></div>'
+                 f'<div class="dlab">{i}점</div><div class="dval mono">{int(v):,}</div></div>')
+    n3 = int(dist.loc[3:5].sum())
+    return (f'<div class="card" style="padding:11px 13px"><div class="dist">{bars}</div>'
+            f'<div class="dnote">3점 이상 <b>{n3:,}</b>종목 · 스크리너에서 조건을 좁혀 보세요</div></div>')
+
+
+def sector_row_html(s) -> str:
+    avg = s.get("avg")
+    avg = 0 if avg is None or (isinstance(avg, float) and pd.isna(avg)) else float(avg)
+    width = min(100, abs(avg) * 14)
+    color = "var(--up)" if avg >= 0 else "var(--down)"
+    hot = (' <span class="hotmark">▲ 단체 상승</span>' if bool(s.get("hot")) else "")
+    return (
+        f'<div class="rowcard" style="padding:8px 11px">'
+        f'<div class="rl"><div class="rid"><b style="font-size:13px">{esc(s.get("n"))}{hot}</b>'
+        f'<em>{int(s.get("k") or 0)}종목 · 상승 {int(s.get("up") or 0)}%</em></div>'
+        f'<div class="rp"><b class="{cx(avg)}" style="font-size:13px">{f_pct(avg)}</b></div></div>'
+        f'<div class="rr" style="padding-left:0;margin-top:4px">'
+        f'<div class="bar-line"><i style="width:{width:.0f}%;background:{color}"></i></div></div></div>'
+    )
+
+
+def sector_rows_html(sec: pd.DataFrame, limit: int | None = 10) -> str:
+    if sec.empty:
+        return '<div class="empty">업종 시황 자료가 없습니다.</div>'
+    show = sec if limit is None else sec.head(limit)
+    return "".join(sector_row_html(r) for _, r in show.iterrows())
+
+
+def news_html(items) -> str:
+    rows = []
+    for x in items:
+        tags = ""
+        if x.get("b"):
+            tags += '<span class="tag big">대규모</span>'
+        if x.get("g"):
+            tags += '<span class="tag glob">해외</span>'
+        dt = str(x.get("dt") or "")
+        dtxt = f"{dt[4:6]}.{dt[6:8]} {dt[8:10]}:{dt[10:12]}" if len(dt) >= 12 else ""
+        inner = (f'<div class="nt">{esc(x.get("t"))}</div>'
+                 f'<div class="nm2"><span>{esc(x.get("o") or "")}</span>'
+                 f'<span>{dtxt}</span>{tags}</div>')
+        if x.get("u"):
+            rows.append(f'<a href="{esc(x["u"])}" target="_blank" rel="noopener">{inner}</a>')
+        else:
+            rows.append(f'<div class="nitem">{inner}</div>')
+    return '<div class="news">' + "".join(rows) + "</div>"
+
+
+# ================================================================ 상단 바 · 탭
+def topbar(bundle):
     ss = st.session_state
-    with st.sidebar:
-        st.markdown(
-            '<div class="brand"><div class="bk">📚</div><div>'
-            '<div class="bt">나만의 추세추종 서재</div>'
-            '<div class="bs">차 · 수 · 재 · 시 · 실</div></div></div>',
-            unsafe_allow_html=True)
-
-        st.radio("이동", NAV, key="nav", format_func=lambda x: f"{NAV_ICON[x]}  {x}",
-                 label_visibility="collapsed")
-
-        st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-
-        asof = bundle.get("asof") or "—"
-        gen = bundle.get("generated") or 0
-        gen_txt = datetime.fromtimestamp(gen, KST).strftime("%m.%d %H:%M") if gen else "—"
-        live_at = ss.get("live_at") or 0
-        live_txt = datetime.fromtimestamp(live_at, KST).strftime("%H:%M:%S") if live_at else "—"
-        st.markdown(
-            f'<div class="combo" style="padding:10px 12px">'
-            f'<div class="ch"><b>데이터</b><em>전종목 스캔</em></div>'
-            f'<div class="cs">기준일 <b class="mono" style="color:{BRASS}">{esc(asof)}</b> · '
-            f'{f_int(len(bundle["stocks"]))}종목<br>'
-            f'스캔 {esc(gen_txt)} · 실시간 {esc(live_txt)}</div></div>',
-            unsafe_allow_html=True)
-
-        if st.button("🔄 실시간 새로고침", width="stretch",
-                     help="지수·관심종목·상위 종목의 현재가를 네이버에서 다시 받아옵니다."):
+    asof = (bundle.get("asof") or "—").replace("-", ".")
+    n = f_int(bundle.get("universe") or len(bundle["stocks"]))
+    live_at = ss.get("live_at") or 0
+    free_note = ""
+    if live_at:
+        free_note = f" · 실시간 {datetime.fromtimestamp(live_at, KST):%H:%M}"
+    st.markdown(
+        f'<div class="bar"><div class="seal">書</div>'
+        f'<div class="brand">추세추종 서재'
+        f'<em>전종목 스캔 {asof} · {n}종목{free_note}</em></div></div>',
+        unsafe_allow_html=True)
+    with st.container(key="refresh"):
+        if st.button("↻ 실시간 갱신", key="btn_refresh", width="content"):
             do_live_refresh(bundle)
 
-        st.markdown(
-            '<div style="font-size:10px;color:#8c8474;line-height:1.55;margin-top:10px">'
-            '평일 장 마감 뒤 GitHub Actions가 전종목을 다시 스캔합니다.<br>'
-            '차트·수급·실적은 네이버 증권 공개 데이터 기준입니다.</div>',
-            unsafe_allow_html=True)
+
+def nav_bar():
+    ss = st.session_state
+    with st.container(key="nav"):
+        cols = st.columns(len(NAV), gap="small")
+        for c, name in zip(cols, NAV):
+            with c:
+                active = ss.get("nav") == name
+                if st.button(name, key=f"nav_{name}", width="stretch",
+                             type="primary" if active else "secondary"):
+                    if not active:
+                        navigate(name)
 
 
 def do_live_refresh(bundle):
     ss = st.session_state
     if time.time() - (ss.get("live_at") or 0) < REFRESH_MIN_GAP:
         flash("방금 새로고침했습니다. 20초 뒤에 다시 시도해 주세요.", "info")
+        st.rerun()
         return
     df = bundle["stocks"]
     codes = [PIN_CODE] + [c for c in ss.get("watch", []) if c != PIN_CODE]
     codes += df.head(20)["code"].tolist()
     if ss.get("book_code"):
         codes.append(ss["book_code"])
-    codes = list(dict.fromkeys([c for c in codes if c]))[:70]
+    if ss.get("detail_code"):
+        codes.append(ss["detail_code"])
+    codes = list(dict.fromkeys([str(c) for c in codes if c]))[:70]
     ss["live_nonce"] = (ss.get("live_nonce") or 0) + 1
     with st.spinner("실시간 시세를 받아오는 중…"):
         try:
@@ -1114,38 +1391,23 @@ def do_live_refresh(bundle):
         ss["live_at"] = time.time()
         n = len([c for c in live if c not in ("KOSPI", "KOSDAQ")])
         flash(f"실시간 시세 {n}종목·지수 2개를 반영했습니다.", "ok")
-        st.rerun()
     elif not ss.get("flash"):
         flash("지금은 실시간 시세를 받을 수 없습니다. 잠시 뒤 다시 시도해 주세요.", "warn")
+    st.rerun()
 
 
-def live_line(bundle):
+def scanbar(bundle) -> str:
     ss = st.session_state
-    live = ss.get("live") or {}
-    if not live:
-        return
-    df = bundle["stocks"]
-    picks = []
-    for c in list(dict.fromkeys([PIN_CODE] + list(ss.get("watch", [])[:6])
-                                + df.head(4)["code"].tolist())):
-        if c in live and live[c].get("price"):
-            nm = df.loc[df["code"] == c, "name"]
-            name = nm.iloc[0] if len(nm) else c
-            picks.append((name, live[c]))
-    if not picks:
-        return
-    cells = "".join(
-        f'<span style="display:inline-flex;gap:6px;align-items:baseline;margin-right:14px">'
-        f'<b style="color:{INK2};font-weight:600">{esc(n)}</b>'
-        f'<span class="mono" style="color:{INK}">{f_int(v.get("price"))}</span>'
-        f'<span class="mono" style="color:{pct_color(v.get("pct"))}">{f_pct(v.get("pct"))}</span></span>'
-        for n, v in picks[:8])
-    at = datetime.fromtimestamp(ss.get("live_at") or 0, KST).strftime("%H:%M:%S")
-    st.markdown(
-        f'<div class="tag" style="width:100%;justify-content:flex-start;flex-wrap:wrap;gap:10px;'
-        f'padding:7px 12px;margin-bottom:12px"><span style="color:{TEAL}">⚡ 실시간</span>'
-        f'{cells}<span style="margin-left:auto;color:{MUTE}">{at}</span></div>',
-        unsafe_allow_html=True)
+    asof = (bundle.get("asof") or "—").replace("-", ".")
+    n = f_int(bundle.get("universe") or len(bundle["stocks"]))
+    gen = bundle.get("generated") or 0
+    scan_txt = datetime.fromtimestamp(gen, KST).strftime("%m.%d %H:%M") if gen else asof
+    live_at = ss.get("live_at") or 0
+    live_txt = datetime.fromtimestamp(live_at, KST).strftime("%H:%M") if live_at else "—"
+    return (f'<div class="scanbar">'
+            f'<div class="sb"><b>전종목 스캔</b>{esc(scan_txt)}<span>{n}종목</span></div>'
+            f'<div class="sb live"><b>실시간</b><span>{live_txt}</span>주요 종목만 시세 갱신</div>'
+            f'</div>')
 
 
 # ================================================================ 1. 시장
@@ -1154,104 +1416,63 @@ def page_market(bundle):
     df = bundle["stocks"]
     live = ss.get("live") or {}
 
-    hot_cnt = int((bundle["sectors"]["hot"].sum() if not bundle["sectors"].empty else 0))
-    strong = sum(1 for s in ("KOSPI", "KOSDAQ")
-                 if bundle["indices"].get(s) and
-                 market_phase(bundle["indices"][s]["closes"], bundle["indices"][s]["vols"])["k"] == "strong")
-    st.markdown(
-        f'<div class="phead"><h1>시장 상황</h1>'
-        f'<span class="psub">20EMA·50·150선 위치, 분산일, 고점 낙폭으로 국면을 읽습니다</span>'
-        f'<span class="sp"></span>'
-        f'<span class="tag">기준일 <b>{esc(bundle.get("asof"))}</b></span>'
-        f'<span class="tag">3점 이상 <b>{int((df["sc"] >= 3).sum())}</b>종목</span>'
-        f'<span class="tag">단체 상승 <b>{hot_cnt}</b>업종</span></div>',
-        unsafe_allow_html=True)
+    st.markdown(scanbar(bundle), unsafe_allow_html=True)
+    st.markdown(sec_h("시장 상황", "20EMA · 50 · 150선 위치, 분산일, 고점 낙폭으로 판정"),
+                unsafe_allow_html=True)
 
-    live_line(bundle)
+    # 지수 카드 두 장 (누르면 아래 차트가 그 지수로 바뀐다)
+    which_now = ss.get("m_which") or "코스피"
+    with st.container(key="idxgrid"):
+        for sym, kor in (("KOSPI", "코스피"), ("KOSDAQ", "코스닥")):
+            if clickable(f"idx_{sym}", idx_card_html(bundle, sym, live.get(sym),
+                                                     which_now == kor),
+                         label="›"):
+                ss["m_which"] = kor
+                st.rerun()
 
-    cols = st.columns(2, gap="small")
-    for i, sym in enumerate(("KOSPI", "KOSDAQ")):
-        with cols[i]:
-            render_index_card(bundle, sym, live.get(sym))
-
-    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
-    c1, c2 = st.columns([1.6, 1])
-    with c1:
-        t1, t2, t3 = st.columns([1.35, 1.6, 1.45])
-        with t1:
-            which = st.segmented_control("지수", ["코스피", "코스닥"], default="코스피",
-                                         key="m_which", label_visibility="collapsed")
-        with t2:
-            period = st.segmented_control("기간", ["3M", "6M", "1Y"], default="6M",
-                                          key="m_period", label_visibility="collapsed")
-        with t3:
-            compare = st.toggle("둘 다 비교", key="m_compare")
-        one = "KOSDAQ" if (which or "코스피") == "코스닥" else "KOSPI"
-        syms = ("KOSPI", "KOSDAQ") if compare else (one,)
-        st.plotly_chart(index_chart(bundle, syms, period or "6M", compare),
+    # 차트 카드
+    with st.container(border=True, key="card_chart"):
+        which = st.segmented_control("지수", ["코스피", "코스닥", "둘 다 비교"],
+                                     key="m_which", label_visibility="collapsed")
+        period = st.segmented_control("기간", ["3M", "6M", "1Y"],
+                                      key="m_period", label_visibility="collapsed")
+        compare = (which or "코스피") == "둘 다 비교"
+        if compare:
+            syms = ("KOSPI", "KOSDAQ")
+        elif (which or "코스피") == "코스닥":
+            syms = ("KOSDAQ",)
+        else:
+            syms = ("KOSPI",)
+        st.plotly_chart(index_chart(bundle, syms, period or "1Y", compare),
                         width="stretch", config=PLOT_CFG, key="m_idx_chart")
-        st.caption("굵은 선 20EMA · 50일선 · 점선 150/200일선. ‘둘 다 비교’는 기간 첫날을 100으로 맞춥니다.")
-    with c2:
-        st.markdown(
-            f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:2px 0 2px">'
-            f'차·수·재·시·실 점수 분포</div>', unsafe_allow_html=True)
-        st.plotly_chart(score_chart(df), width="stretch", config=PLOT_CFG, key="m_score_chart")
-        n3 = int((df["sc"] >= 3).sum())
-        n5 = int((df["sc"] >= 5).sum())
-        st.markdown(
-            f'<div style="font-size:11px;color:{MUTE};margin-top:-6px">'
-            f'3점 이상 <b style="color:{BRASS}">{n3}</b>종목 · 5점 만점 <b style="color:{BRASS}">{n5}</b>종목<br>'
-            f'스크리너에서 조건을 하나씩 더해 좁혀 보세요.</div>', unsafe_allow_html=True)
+        st.caption("20EMA(금) · 50일선(청록) · 150/200일선(점선). ‘둘 다 비교’는 기간 첫날을 100으로 맞춥니다.")
 
-    st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+    # 점수 분포
+    st.markdown(sec_h("차·수·재·시·실", "전 종목 점수 분포"), unsafe_allow_html=True)
+    st.markdown(dist_html(df), unsafe_allow_html=True)
 
-    # ---- 업종 시황
+    # 업종 시황
     sec = bundle["sectors"]
-    st.markdown(
-        f'<div class="phead" style="margin-bottom:6px"><h1 style="font-size:17px">업종 시황</h1>'
-        f'<span class="psub">등락률과 상승 종목 비율 — 테두리가 강조된 업종이 ‘단체 상승’</span></div>',
-        unsafe_allow_html=True)
+    st.markdown(sec_h("업종 시황", f"오늘 업종별 등락 · 상승 비율 · 전체 {len(sec)}개"),
+                unsafe_allow_html=True)
     if sec.empty:
-        st.info("업종 시황 자료가 없습니다.")
+        st.markdown('<div class="empty">업종 시황 자료가 없습니다.</div>', unsafe_allow_html=True)
         return
+    show_all = bool(ss.get("sec_all"))
+    rows = sec if show_all else sec.head(10)
+    with st.container(key="list"):
+        for _, r in rows.iterrows():
+            name = str(r["n"])
+            if clickable(f"sec_{abs(hash(name)) % 10**8}", sector_row_html(r), label="›"):
+                F = dict(default_filters(), sec=[name], sort="점수 순")
+                navigate("스크리너", filters=F)
+    if len(sec) > 10:
+        if st.button(("접기" if show_all else f"전체 {len(sec)}개 업종 보기"),
+                     key="btn_secall", width="stretch"):
+            ss["sec_all"] = not show_all
+            st.rerun()
 
-    hot = sec[sec["hot"]].head(8)
-    if not hot.empty:
-        st.markdown(f'<div style="font-size:11px;color:{MUTE};margin-bottom:5px">단체 상승 업종 — 누르면 그 업종으로 스크리너가 열립니다</div>',
-                    unsafe_allow_html=True)
-        hcols = st.columns(min(4, len(hot)))
-        for i, row in hot.reset_index(drop=True).iterrows():
-            with hcols[i % len(hcols)]:
-                if st.button(f"▲ {row['n']}  {row['avg']:+.2f}%", key=f"hotsec_{i}",
-                             width="stretch"):
-                    F = dict(default_filters(), sec=[row["n"]], sort="점수 높은 순")
-                    navigate("스크리너", filters=F)
-
-    cc1, cc2 = st.columns([1.05, 1.35])
-    with cc1:
-        st.plotly_chart(sector_chart(sec), width="stretch", config=PLOT_CFG, key="m_sector_chart")
-    with cc2:
-        show = sec.copy()
-        show["단체"] = show["hot"].map({True: "▲", False: ""})
-        show = show.rename(columns={"n": "업종", "avg": "등락률", "up": "상승비율", "k": "종목수"})
-        show = show[["업종", "등락률", "상승비율", "종목수", "단체"]]
-        sty = show.style.format({"등락률": "{:+.2f}%", "상승비율": "{:.0f}%", "종목수": "{:.0f}"}, na_rep="—")
-        sty = sty.map(lambda v: f"color:{UP};font-weight:600" if v > 0 else (
-            f"color:{DOWN};font-weight:600" if v < 0 else f"color:{MUTE}"), subset=["등락률"])
-        ev = st.dataframe(sty, width="stretch", height=376, hide_index=True,
-                          on_select="rerun", selection_mode="single-row", key="m_sec_table")
-        picked = None
-        try:
-            rows = ev.selection.rows
-            if rows:
-                picked = show.iloc[rows[0]]["업종"]
-        except Exception:
-            picked = None
-        if picked:
-            if st.button(f"‘{picked}’ 업종으로 스크리너 열기", width="stretch", type="primary"):
-                navigate("스크리너", filters=dict(default_filters(), sec=[picked]))
-
-    with st.expander("국면 6단계 판정 기준", expanded=False):
+    with st.expander("국면 6단계는 이렇게 판정합니다", expanded=False):
         st.markdown(
             "- **강한 상승** — 20EMA·50·150선 위, 분산일 2일 이하, 1년 고점 대비 5% 이내\n"
             "- **상승 속 눌림** — 50·150선은 위, 단기 조정으로 20EMA 아래거나 분산일 증가\n"
@@ -1260,50 +1481,6 @@ def page_market(bundle):
             "- **하락** — 50·150선 아래 + 1년 고점 대비 15% 이상 하락\n"
             "- **추세 이탈** — 150선 아래로 내려와 중기 추세가 꺾임\n\n"
             "분산일은 최근 15거래일 중 지수가 전일보다 0.2% 이상 빠지면서 거래량이 늘어난 날의 수입니다.")
-
-
-def render_index_card(bundle, sym, live):
-    blk = bundle["indices"].get(sym)
-    if not blk:
-        st.markdown('<div class="idx"><div class="ih"><span class="nm">%s</span></div>'
-                    '<div class="chg">자료 없음</div></div>' % sym, unsafe_allow_html=True)
-        return
-    closes = blk["closes"]
-    vols = blk["vols"]
-    ph = market_phase(closes, vols)
-    price = closes[-1]
-    pct = (closes[-1] / closes[-2] - 1) * 100 if len(closes) > 1 else 0
-    chg = closes[-1] - closes[-2] if len(closes) > 1 else 0
-    live_tag = ""
-    if live and live.get("price"):
-        price = live["price"]
-        if live.get("pct") is not None:
-            pct = live["pct"]
-        if live.get("change") is not None:
-            chg = live["change"]
-        live_tag = f'<span style="color:{TEAL};font-size:10px">⚡</span>'
-    cls = "on" if ph["a20"] else ""
-    chips = [
-        (f'20EMA {"위" if ph["a20"] else "아래"}', ph["a20"]),
-        (f'50선 {"위" if ph["a50"] else "아래"}', ph["a50"]),
-        (f'150선 {"위" if ph["a150"] else "아래"}', ph["a150"]),
-    ]
-    chip_html = "".join(f'<span class="{"on" if on else ""}">{esc(t)}</span>' for t, on in chips)
-    dd = ph["dd"]
-    dd_txt = f"{dd:+.1f}%" if dd is not None else "—"
-    st.markdown(
-        f'<div class="idx">'
-        f'<div class="ih"><span class="nm">{esc(blk["name"])}</span>'
-        f'<span class="phase {ph["k"]}">{esc(ph["label"])}</span></div>'
-        f'<div class="val">{price:,.2f} {live_tag}'
-        f'<em style="color:{pct_color(pct)}">{f_pct(pct)}</em></div>'
-        f'<div class="chg">{esc(str(blk["df"]["d"].iloc[-1].date()))} 기준 · '
-        f'전일 대비 <span class="mono" style="color:{pct_color(chg)}">{chg:+,.2f}</span></div>'
-        f'<div class="chips">{chip_html}'
-        f'<span>분산일 {ph["dist"]}일</span>'
-        f'<span>1년 고점대비 {dd_txt}</span></div>'
-        f'<div class="foot"><span>5일 모멘텀 {"+" if (ph["mom5"] or 0) >= 0 else ""}{ph["mom5"] if ph["mom5"] is not None else "—"}%</span></div>'
-        f'</div>', unsafe_allow_html=True)
 
 
 # ================================================================ 2. 스크리너
@@ -1322,17 +1499,93 @@ def sync_filters_from_widgets():
     F["min"] = int(ss.get("f_min") or 0)
     F["min_tval"] = int(ss.get("f_min_tval") or 0)
     F["min_mcap"] = int(ss.get("f_min_mcap") or 0)
-    F["sort"] = ss.get("f_sort") or "점수 높은 순"
-    F["n"] = int(ss.get("f_n") or 100)
+    F["sort"] = ss.get("f_sort") or "점수 순"
     ss["F"] = F
     return F
+
+
+def filter_widgets(bundle):
+    """차 → 수 → 재 → 시 → 실 조건 카드 (미니앱 필터와 같은 순서·모양)."""
+    ss = st.session_state
+    sec_names = bundle["sectors"]["n"].dropna().tolist() if not bundle["sectors"].empty else []
+
+    with st.container(key="fgrid"):
+        # 1) 차
+        with st.container(border=True, key="card_fc"):
+            st.markdown('<div class="fh"><span class="n">1</span><b>차</b><i>차트</i></div>',
+                        unsafe_allow_html=True)
+            st.pills("차트 조건", list(C_OPTS.keys()), selection_mode="multi", key="f_c",
+                     label_visibility="collapsed")
+            st.segmented_control("차트 조합", ["OR", "AND"], key="f_cm",
+                                 label_visibility="collapsed",
+                                 help="OR = 고른 조건 중 하나, AND = 모두")
+            st.markdown('<div class="fnote">200일선 강한 돌파 · 200일선 위 신고가 · 정배열</div>',
+                        unsafe_allow_html=True)
+        # 2) 수
+        with st.container(border=True, key="card_fs"):
+            st.markdown('<div class="fh"><span class="n">2</span><b>수</b><i>수급</i></div>',
+                        unsafe_allow_html=True)
+            st.pills("수급 조건", list(S_OPTS.keys()), selection_mode="multi", key="f_s",
+                     label_visibility="collapsed")
+            st.segmented_control("수급 조합", ["OR", "AND"], key="f_sm",
+                                 label_visibility="collapsed")
+            st.markdown('<div class="fnote">최근 5거래일 누적 순매수이면서 3일 연속 또는 5일 중 4일</div>',
+                        unsafe_allow_html=True)
+        # 3) 재
+        with st.container(border=True, key="card_fm"):
+            st.markdown('<div class="fh"><span class="n">3</span><b>재</b><i>재료</i></div>',
+                        unsafe_allow_html=True)
+            st.pills("재료 조건", list(M_OPTS.keys()), selection_mode="multi", key="f_m",
+                     label_visibility="collapsed")
+            st.markdown('<div class="fnote">제목에 종목명이 있는 뉴스만 인정합니다</div>',
+                        unsafe_allow_html=True)
+        # 4) 시
+        with st.container(border=True, key="card_fi"):
+            st.markdown('<div class="fh"><span class="n">4</span><b>시</b><i>시황</i></div>',
+                        unsafe_allow_html=True)
+            st.toggle("상승 업종만", key="f_hot")
+            st.multiselect("업종", sec_names, key="f_sec", label_visibility="collapsed",
+                           placeholder="업종 직접 고르기 (비우면 전체)")
+            st.markdown(f'<div class="fnote">전체 {len(sec_names)}개 업종</div>',
+                        unsafe_allow_html=True)
+        # 5) 실
+        with st.container(border=True, key="card_fe"):
+            st.markdown('<div class="fh"><span class="n">5</span><b>실</b><i>실적</i></div>',
+                        unsafe_allow_html=True)
+            st.pills("실적 조건", list(E_OPTS.keys()), selection_mode="multi", key="f_e",
+                     label_visibility="collapsed")
+            st.markdown('<div class="fnote">분기 매출·영업이익 YoY, 흑자전환</div>',
+                        unsafe_allow_html=True)
+
+    q1, q2, q3 = st.columns([1.6, 1.1, 0.7], gap="small")
+    with q1:
+        st.text_input("검색", key="f_q", placeholder="종목명·코드 검색 (전 종목)",
+                      label_visibility="collapsed")
+    with q2:
+        st.selectbox("최소 점수", [0, 1, 2, 3, 4, 5], key="f_min",
+                     format_func=lambda v: "점수 전체" if v == 0 else f"{v}점 이상",
+                     label_visibility="collapsed")
+    with q3:
+        if st.button("초기화", key="btn_reset", width="stretch"):
+            ss["F"] = default_filters()
+            ss["_pending_filters"] = default_filters()
+            st.rerun()
+    m1, m2 = st.columns(2, gap="small")
+    with m1:
+        st.selectbox("최소 거래대금", [0, 50, 100, 300, 500, 1000], key="f_min_tval",
+                     format_func=lambda v: "거래대금 전체" if v == 0 else f"거래대금 {v:,}억↑",
+                     label_visibility="collapsed")
+    with m2:
+        st.selectbox("최소 시가총액", [0, 1000, 2000, 4000, 5000, 10000], key="f_min_mcap",
+                     format_func=lambda v: "시총 전체" if v == 0 else f"시총 {v:,}억↑",
+                     label_visibility="collapsed")
 
 
 def page_screener(bundle):
     ss = st.session_state
     df = bundle["stocks"]
+    live = ss.get("live") or {}
 
-    # 위젯 기본값 — 세션에 없을 때만 F에서 채운다
     F0 = ss.get("F") or default_filters()
     if "f_c" not in ss:
         ss["f_c"] = [C_INV[k] for k in F0["c"] if k in C_INV]
@@ -1348,436 +1601,156 @@ def page_screener(bundle):
         ss["f_min_tval"] = int(F0.get("min_tval", 100) or 0)
         ss["f_min_mcap"] = int(F0.get("min_mcap", 4000) or 0)
         ss["f_sort"] = F0["sort"]
-        ss["f_n"] = int(F0["n"])
 
-    st.markdown(
-        f'<div class="phead"><h1>스크리너</h1>'
-        f'<span class="psub">차 → 수 → 재 → 시 → 실, 위에서부터 한 단계씩 거릅니다</span>'
-        f'<span class="sp"></span>'
-        f'<span class="tag">기준일 <b>{esc(bundle.get("asof"))}</b></span>'
-        f'<span class="tag">전체 <b>{f_int(len(df))}</b>종목</span></div>',
-        unsafe_allow_html=True)
+    ss.setdefault("f_cm", "AND" if F0["cm"] == "and" else "OR")
+    ss.setdefault("f_sm", "AND" if F0["sm"] == "and" else "OR")
 
-    live_line(bundle)
-
-    with st.container(border=True):
-        st.markdown(
-            f'<div style="font-size:12px;color:{INK2};margin-bottom:6px">'
-            f'<b style="color:{BRASS}">조건</b> · 원하는 단계만 골라도 됩니다. 왼쪽부터 순서대로 좁혀집니다.</div>',
-            unsafe_allow_html=True)
-
-        # 1) 차
-        hc, mc = st.columns([4.6, 1.15])
-        with hc:
-            st.markdown('<div class="stage"><span class="snum">1</span><b>차</b><i>차트</i>'
-                        '<span class="sd">200일선 돌파 · 신고가 · 정배열</span></div>',
-                        unsafe_allow_html=True)
-        with mc:
-            cm = st.segmented_control("차트 조합", ["OR", "AND"], key="f_cm",
-                                      label_visibility="collapsed",
-                                      help="OR = 고른 조건 중 하나, AND = 모두")
-        st.pills("차트 조건", list(C_OPTS.keys()), selection_mode="multi", key="f_c",
-                 label_visibility="collapsed")
-
-        # 2) 수
-        hc, mc = st.columns([4.6, 1.15])
-        with hc:
-            st.markdown('<div class="stage"><span class="snum">2</span><b>수</b><i>수급</i>'
-                        '<span class="sd">최근 5거래일 누적 순매수 + 3일 연속 또는 5일 중 4일</span></div>',
-                        unsafe_allow_html=True)
-        with mc:
-            sm = st.segmented_control("수급 조합", ["OR", "AND"], key="f_sm",
-                                      label_visibility="collapsed")
-        st.pills("수급 조건", list(S_OPTS.keys()), selection_mode="multi", key="f_s",
-                 label_visibility="collapsed")
-
-        # 3) 재
-        st.markdown('<div class="stage"><span class="snum">3</span><b>재</b><i>재료</i>'
-                    '<span class="sd">제목에 종목명이 있는 뉴스만 인정</span></div>',
-                    unsafe_allow_html=True)
-        st.pills("재료 조건", list(M_OPTS.keys()), selection_mode="multi", key="f_m",
-                 label_visibility="collapsed")
-
-        # 4) 시
-        st.markdown('<div class="stage"><span class="snum">4</span><b>시</b><i>시황</i>'
-                    '<span class="sd">업종·테마 단체 상승</span></div>',
-                    unsafe_allow_html=True)
-        sec_names = bundle["sectors"]["n"].dropna().tolist() if not bundle["sectors"].empty else []
-        s1, s2 = st.columns([1, 2.6])
-        with s1:
-            st.toggle("단체 상승 업종만", key="f_hot")
-        with s2:
-            st.multiselect("업종", sec_names, key="f_sec", label_visibility="collapsed",
-                           placeholder="업종 직접 고르기 (비우면 전체)")
-
-        # 5) 실
-        st.markdown('<div class="stage"><span class="snum">5</span><b>실</b><i>실적</i>'
-                    '<span class="sd">분기 매출·영업이익 YoY, 흑자전환</span></div>',
-                    unsafe_allow_html=True)
-        st.pills("실적 조건", list(E_OPTS.keys()), selection_mode="multi", key="f_e",
-                 label_visibility="collapsed")
-
-        st.markdown("<div style='height:4px'></div>", unsafe_allow_html=True)
-        q1, q2, q3, q4 = st.columns([1.7, 1.2, 1, 0.8])
-        with q1:
-            st.text_input("검색", key="f_q", placeholder="종목명·코드 (예: 큐리옥스, 445680)",
-                          label_visibility="collapsed")
-        with q2:
-            st.selectbox("정렬", list(SORTS.keys()), key="f_sort", label_visibility="collapsed")
-        with q3:
-            st.selectbox("최소 점수", [0, 1, 2, 3, 4, 5], key="f_min",
-                         format_func=lambda v: "점수 전체" if v == 0 else f"{v}점 이상",
-                         label_visibility="collapsed")
-        with q4:
-            if st.button("초기화", width="stretch"):
-                ss["F"] = default_filters()
-                ss["_pending_filters"] = default_filters()
-                st.rerun()
-
-        m1, m2 = st.columns(2)
-        with m1:
-            st.selectbox("최소 거래대금", [0, 50, 100, 300, 500, 1000], key="f_min_tval",
-                         format_func=lambda v: "거래대금 전체" if v == 0 else f"거래대금 {v:,}억↑",
-                         label_visibility="collapsed")
-        with m2:
-            st.selectbox("최소 시가총액", [0, 1000, 2000, 4000, 5000, 10000], key="f_min_mcap",
-                         format_func=lambda v: "시총 전체" if v == 0 else f"시총 {v:,}억↑",
-                         label_visibility="collapsed")
+    with st.expander("조건 고르기 — 차 · 수 · 재 · 시 · 실", expanded=False):
+        filter_widgets(bundle)
 
     F = sync_filters_from_widgets()
     res, counts = apply_filters(df, F)
 
-    # 퍼널
-    labels = [("시작", len(df)), ("차", counts[1]), ("수", counts[2]), ("재", counts[3]),
-              ("시", counts[4]), ("실", counts[5])]
-    fun = []
-    prev = None
-    for i, (lab, n) in enumerate(labels):
-        delta = "" if prev is None else (f"−{prev - n:,}" if prev - n > 0 else "—")
-        on = " on" if 0 < i and n != len(df) else ""
-        fun.append(f'<div class="fstep{on}"><div class="fl">{lab}</div>'
-                   f'<div class="fv mono">{n:,}</div><div class="fd">{delta}</div></div>')
-        prev = n
-    st.markdown('<div class="funnel">' + '<div class="farrow">›</div>'.join(fun) + "</div>",
-                unsafe_allow_html=True)
-
     st.markdown(
-        f'<div style="font-size:11.5px;color:{MUTE};margin:-4px 0 8px">'
-        f'<b style="color:{INK2}">{esc(filter_summary(F))}</b> · '
-        f'<b style="color:{BRASS}">{len(res):,}</b>종목 통과</div>',
-        unsafe_allow_html=True)
+        f'<div class="sumline"><b>{esc(filter_summary(F))}</b> · '
+        f'<b>{len(res):,}</b>종목 통과</div>', unsafe_allow_html=True)
 
-    tab1, tab2, tab3 = st.tabs(["오늘의 결과", "차트 조건 백테스트", "조합 히스토리"])
-    with tab1:
-        render_results(bundle, res, F)
-    with tab2:
-        render_backtest(bundle)
-    with tab3:
-        render_combos(bundle, res, F)
-
-
-
-# ================================================================ 종목 상세(공용)
-def condition_tags(row):
-    """차·수·재·시·실 충족 여부를 배지로."""
-    if not row:
-        return ""
-
-    def tag(on, text, color=BRASS):
-        if on:
-            style = (f"color:{color};border-color:rgba(201,168,107,.45);"
-                     f"background:rgba(201,168,107,.12)")
-            mark = "✓"
-        else:
-            style = f"color:{MUTE};border-color:{LINE};background:transparent"
-            mark = "·"
-        return f'<span class="tag" style="{style}">{mark} {text}</span>'
-
-    c = []
-    if row.get("c1"):
-        c.append("200일선 돌파" + (f" D-{int(row['c1d'])}" if row.get("c1d") is not None else ""))
-    if row.get("c2"):
-        c.append("신고가 " + (f"{row['c2x']:+.1f}%" if row.get("c2x") is not None else "근접"))
-    if row.get("c3"):
-        c.append("정배열")
-    s_ = []
-    if row.get("fok"):
-        s_.append("외국인 " + ("3일 연속" if (row.get("fs") or 0) >= 3 else "5일 중 4일+"))
-    if row.get("ook"):
-        s_.append("기관 " + ("3일 연속" if (row.get("os") or 0) >= 3 else "5일 중 4일+"))
-    m = []
-    if row.get("big"):
-        m.append("1조 이상 투자·수주")
-    if row.get("glob"):
-        m.append("해외 대기업 수주·언급")
-    e = []
-    if row.get("rev") is not None:
-        e.append(f"매출 {row['rev']:+.1f}%")
-    if row.get("op") is not None:
-        e.append(f"영업익 {row['op']:+.1f}%")
-    if row.get("turn"):
-        e.append("흑자전환")
-    hot = bool(row.get("hot"))
-    return " ".join([
-        tag(bool(c), "차 · " + (" / ".join(c) if c else "미충족")),
-        tag(bool(s_), "수 · " + (" / ".join(s_) if s_ else "미충족")),
-        tag(bool(m), "재 · " + (" / ".join(m) if m else "미충족")),
-        tag(hot, "시 · " + (f"{esc(row.get('s') or '')} 단체 상승" if hot else "단체 상승 아님"), TEAL),
-        tag(bool(e) and (row.get("d4") or row.get("turn")), "실 · " + (" / ".join(e) if e else "자료 없음")),
-    ])
-
-
-def collect_news(bundle, code, limit=15):
-    """스냅샷 뉴스 + 실시간 뉴스를 합쳐 최신순으로."""
-    base = list(bundle["news"].get(code) or [])
-    live = []
-    try:
-        live = fetch_detail_live(code, st.session_state.get("live_nonce", 0)).get("news") or []
-    except Exception:
-        live = []
-    out, seen = [], set()
-    for x in sorted(base + live, key=lambda x: str(x.get("dt") or ""), reverse=True):
-        t = x.get("t")
-        if not t or t in seen:
-            continue
-        seen.add(t)
-        out.append(x)
-        if len(out) >= limit:
-            break
-    return out, bool(live)
-
-
-def news_html(items):
-    rows = []
-    for x in items:
-        tags = ""
-        if x.get("b"):
-            tags += '<span class="tg big">대규모</span>'
-        if x.get("g"):
-            tags += '<span class="tg glob">해외</span>'
-        dt = str(x.get("dt") or "")
-        dtxt = f"{dt[4:6]}.{dt[6:8]} {dt[8:10]}:{dt[10:12]}" if len(dt) >= 12 else ""
-        inner = (f'<div class="nt">{esc(x.get("t"))}</div>'
-                 f'<div class="nm2"><span>{esc(x.get("o") or "")}</span>'
-                 f'<span>{dtxt}</span>{tags}</div>')
-        if x.get("u"):
-            rows.append(f'<a href="{esc(x["u"])}" target="_blank" rel="noopener">{inner}</a>')
-        else:
-            rows.append(f'<div class="ni">{inner}</div>')
-    return '<div class="news">' + "".join(rows) + "</div>"
-
-
-def fin_frame(fin):
-    """분기 실적 → (표, 기간 라벨)."""
-    if not fin:
-        return None, []
-    titles = fin.get("t") or []
-    labels = [str(t)[2:7] if len(str(t)) > 6 else str(t) for t in titles]
-    rows = [r for r in (fin.get("rows") or [])
-            if r and r[0] in ("매출액", "영업이익", "당기순이익")]
-    if not rows or not labels:
-        return None, []
-    data = {lab: [] for lab in labels}
-    idx = []
-    for r in rows:
-        idx.append(r[0])
-        for lab, v in zip(labels, r[1]):
-            data[lab].append(v)
-    df = pd.DataFrame(data, index=idx)
-    df.insert(0, "항목", df.index)
-    return df.reset_index(drop=True), labels
-
-
-def render_stock_panel(bundle, code, key_prefix="panel"):
-    """스크리너 안에서 바로 열리는 종목 상세."""
-    ss = st.session_state
-    row = bundle["by_code"].get(code)
-    if not row:
-        st.warning("이 종목의 스캔 자료가 없습니다.")
-        return
-    live = (ss.get("live") or {}).get(code) or {}
-    price, pct, src = row.get("p"), row.get("pct"), "스캔 기준"
-    if live.get("price"):
-        price = live["price"]
-        pct = live.get("pct")
-        src = "⚡ 실시간"
-    dots = "".join(
-        f'<span class="dot {"on" if row.get("d%d" % i) else ""}">{DOT_CHARS[i]}</span>'
-        for i in range(5))
-
-    h1, h2, h3 = st.columns([3.4, 1.35, 0.45])
-    with h1:
-        st.markdown(
-            f'<div class="bkhead" style="padding:2px 0 8px">'
-            f'<div><h2 style="font-size:20px">{esc(row.get("n"))}</h2>'
-            f'<div class="sub">{esc(row.get("s"))} · {esc(code)} · {src}</div></div>'
-            f'<div class="px"><b class="mono">{f_int(price)}</b>'
-            f'<span class="mono" style="color:{pct_color(pct)}">{f_pct(pct)}</span></div>'
-            f'<div style="display:flex;align-items:center;gap:8px;margin-left:6px">'
-            f'<span class="dots">{dots}</span>'
-            f'<span style="font-size:11.5px;color:{BRASS};font-weight:700">'
-            f'{int(row.get("sc") or 0)}점</span></div></div>', unsafe_allow_html=True)
-    with h2:
-        if st.button("📖 차트북에서 크게 보기", key=f"{key_prefix}_book_{code}",
-                     width="stretch"):
-            navigate("차트북", code=code)
-    with h3:
-        if st.button("✕", key=f"{key_prefix}_x_{code}", help="상세 닫기"):
-            ss["detail_dismissed"] = True
-            st.rerun()
-
-    bdf = bundle["bars"].get(code)
-    if bdf is None or bdf.empty:
-        try:
-            with st.spinner("차트를 받아오는 중…"):
-                bdf = fetch_bars_live(code, 300, ss.get("live_nonce", 0))
-        except Exception:
-            bdf = None
-    pc1, pc2 = st.columns([1.4, 3])
-    with pc1:
-        period = st.segmented_control("기간", ["3M", "6M", "1Y"], default="6M",
-                                      key=f"{key_prefix}_per_{code}",
-                                      label_visibility="collapsed")
-    if bdf is not None and not bdf.empty:
-        st.plotly_chart(stock_chart(bdf, period or "6M", code), width="stretch",
-                        config=PLOT_CFG, key=f"{key_prefix}_chart_{code}")
-    else:
-        st.caption("일봉 자료를 받지 못했습니다. 잠시 뒤 다시 눌러 보세요.")
-
-    st.markdown(condition_tags(row), unsafe_allow_html=True)
-
-    s1, s2 = st.columns([1, 1.15], gap="medium")
-    with s1:
-        st.markdown(
-            f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:10px 0 2px">'
-            f'5일 수급 <span style="font-size:10px;color:{MUTE}">외국인·기관 순매수(주)</span></div>',
-            unsafe_allow_html=True)
-        deal = bundle["deal"].get(code)
-        if deal:
-            fig = supply_chart(deal)
-            if fig:
-                st.plotly_chart(fig, width="stretch", config=PLOT_CFG,
-                                key=f"{key_prefix}_sup_{code}")
-            d = pd.DataFrame(deal, columns=["일자", "외국인", "기관"]).tail(5).iloc[::-1]
-            d["일자"] = d["일자"].astype(str).str[5:].str.replace("-", "/")
-            sty = d.style.format({"외국인": "{:+,.0f}", "기관": "{:+,.0f}"}, na_rep="—")
-            sty = sty.map(lambda v: f"color:{UP};font-weight:600" if v > 0 else (
-                f"color:{DOWN};font-weight:600" if v < 0 else ""), subset=["외국인", "기관"])
-            st.dataframe(sty, width="stretch", hide_index=True, height=170,
-                         key=f"{key_prefix}_deal_{code}")
-        else:
-            st.caption("수급 자료가 없습니다.")
-
-    with s2:
-        st.markdown(
-            f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:10px 0 2px">'
-            f'분기 실적 <span style="font-size:10px;color:{MUTE}">단위 억원</span></div>',
-            unsafe_allow_html=True)
-        fin = bundle["fin"].get(code)
-        if not fin or not fin.get("rows"):
-            try:
-                fin = fetch_detail_live(code, ss.get("live_nonce", 0)).get("fin")
-            except Exception:
-                fin = None
-        frame, labels = fin_frame(fin)
-        if frame is not None:
-            sty = frame.style.format({c: "{:,.1f}" for c in labels}, na_rep="—")
-            st.dataframe(sty, width="stretch", hide_index=True, height=170,
-                         key=f"{key_prefix}_fin_{code}")
-            yoy = []
-            if row.get("rev") is not None:
-                yoy.append(f"매출 {row['rev']:+.1f}%")
-            if row.get("op") is not None:
-                yoy.append(f"영업익 {row['op']:+.1f}%")
-            if row.get("turn"):
-                yoy.append("흑자전환")
-            if yoy:
-                st.caption(" · ".join(yoy) + f" (최근 분기 {fin.get('p') or ''})")
-        else:
-            st.caption("실적 자료가 없습니다.")
-
-    news, live_ok = collect_news(bundle, code, 15)
-    st.markdown(
-        f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:14px 0 4px">'
-        f'재료 · 최근 뉴스 <span style="font-size:10px;color:{MUTE}">{len(news)}건'
-        f'{" · 실시간" if live_ok else ""}</span></div>', unsafe_allow_html=True)
-    if news:
-        st.markdown(news_html(news), unsafe_allow_html=True)
-    else:
-        st.caption("최근 뉴스가 없습니다.")
-
-def render_results(bundle, res, F):
-    ss = st.session_state
-    if res.empty:
-        st.markdown(
-            f'<div style="border:1px dashed {LINE};border-radius:12px;padding:34px;text-align:center;'
-            f'color:{MUTE};font-size:12.5px">조건에 맞는 종목이 없습니다.<br>'
-            f'단계를 하나씩 풀어 보세요.</div>', unsafe_allow_html=True)
-        return
-
-    hc1, hc2 = st.columns([3.4, 1])
-    with hc2:
-        nopt = st.selectbox("표시 개수", [50, 100, 200, 500, "전체"], key="f_n_sel",
-                            index=1,
-                            format_func=lambda v: f"{v}개" if v != "전체" else f"전체 {len(res):,}개",
-                            label_visibility="collapsed")
-    n_show = len(res) if nopt == "전체" else int(nopt)
-    show = res.head(n_show)
-    with hc1:
-        st.markdown(
-            f'<div style="display:flex;align-items:center;gap:10px;margin:12px 0 6px">'
-            f'<span style="font-size:12.5px;color:{INK2}">총 <b style="color:{BRASS}">{len(res):,}</b>종목</span>'
-            f'<span style="font-size:10.5px;color:{MUTE}">표시 {len(show):,} · 행을 누르면 아래에 상세가 바로 열립니다</span>'
-            f'<span style="flex:1"></span></div>', unsafe_allow_html=True)
-
-    tbl = table_frame(show)
-    ev = st.dataframe(style_table(tbl), width="stretch", height=520, hide_index=True,
-                      on_select="rerun", selection_mode="single-row", key="screen_table")
-    picked = None
-    try:
-        rws = ev.selection.rows
-        if rws:
-            picked = show.iloc[rws[0]]
-    except Exception:
-        picked = None
-
-    if picked is not None:
-        ss["detail_code"] = str(picked["code"])
-        ss["detail_dismissed"] = False
-
+    # 상세 패널이 열려 있으면 목록 대신 그 종목을 보여 준다
     detail = ss.get("detail_code")
-    if detail and detail not in set(res["code"]):
-        ss["detail_code"] = None
-        detail = None
     if detail and not ss.get("detail_dismissed"):
-        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
-        with st.container(border=True):
-            render_stock_panel(bundle, detail, key_prefix="scr")
+        render_detail(bundle, detail, key_prefix="scr", from_list=True)
+        return
 
-    c2, c3 = st.columns([1.4, 1.2])
+    sub = st.segmented_control("보기", ["오늘 종목", "백테스트", "조합 기록"],
+                               default="오늘 종목", key="scr_sub", label_visibility="collapsed")
+    if sub == "백테스트":
+        render_backtest(bundle)
+        return
+    if sub == "조합 기록":
+        render_combos(bundle, res, F)
+        return
 
-    # 내보내기 (현재 조건 전체)
-    exp = export_frame(res)
-    stamp = now_kst().strftime("%Y%m%d_%H%M")
-    meta = {"기준일": bundle.get("asof"), "생성": now_kst().strftime("%Y-%m-%d %H:%M"),
-            "조건": filter_summary(F), "종목 수": len(res)}
+    # 목록 머리 — 총 몇 종목 중 몇 개, 정렬, CSV
+    n_show = int(ss.get("n_show") or 50)
+    show = res.head(n_show)
+    st.markdown(
+        f'<div class="listhead"><span class="cnt">총 <b>{len(res):,}</b> 종목 중 '
+        f'<b>{len(show):,}</b>개 표시</span></div>', unsafe_allow_html=True)
+    c1, c2 = st.columns([1.7, 1], gap="small")
+    with c1:
+        st.selectbox("정렬", list(SORTS.keys()), key="f_sort", label_visibility="collapsed")
     with c2:
-        st.download_button("⬇️ CSV", exp.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"trendrec_{stamp}.csv", mime="text/csv",
-                           width="stretch")
-    with c3:
-        try:
-            xls = to_xlsx(exp, "스크리너", meta)
-            st.download_button("⬇️ XLSX", xls, file_name=f"trendrec_{stamp}.xlsx",
-                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                               width="stretch")
-        except Exception:
-            pass
+        exp = export_frame(res)
+        st.download_button("CSV", exp.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"추세추종_{bundle.get('asof') or ''}.csv",
+                           mime="text/csv", width="stretch", key="dl_screen")
 
-    if not res.empty:
-        top = res.head(3)
-        names = " · ".join(f"{r['name']} {r['sc']}점" for _, r in top.iterrows())
-        st.caption(f"맨 위: {names}")
+    if res.empty:
+        st.markdown('<div class="empty">조건에 맞는 종목이 없습니다.<br>'
+                    '조건을 하나씩 풀어 보세요.</div>', unsafe_allow_html=True)
+        return
+
+    with st.container(key="list"):
+        for _, r in show.iterrows():
+            code = str(r["code"])
+            if clickable(f"scr_{code}", row_html(r, live.get(code)), label="›"):
+                ss["detail_code"] = code
+                ss["detail_dismissed"] = False
+                st.rerun()
+
+    if len(show) < len(res):
+        if st.button(f"더 보기 ({len(show):,} / {len(res):,})", key="btn_more", width="stretch"):
+            ss["n_show"] = n_show + 50
+            st.rerun()
+    else:
+        st.markdown(f'<div class="listfoot">{len(res):,}종목 끝</div>', unsafe_allow_html=True)
+
+
+def render_backtest(bundle):
+    ss = st.session_state
+    st.markdown(sec_h("차트 조건 백테스트", "저장된 일봉에서 조건 성립 뒤 N거래일 수익률"),
+                unsafe_allow_html=True)
+    h = st.segmented_control("보유 기간", [5, 10, 20, 60], default=20, key="bt_h",
+                             format_func=lambda v: f"{v}거래일", label_visibility="collapsed")
+    h = int(h or 20)
+    key = f"{bundle.get('asof')}:{h}"
+    cache = ss.get("bt") or {}
+    if key not in cache:
+        with st.spinner("백테스트를 계산하는 중…"):
+            cache = {key: run_backtest(bundle, h)}
+            ss["bt"] = cache
+    bt = cache[key]
+    rows = bt["rows"]
+    body = ""
+    for r in rows:
+        avg_txt = f_pct(r["avg"]) if r["avg"] is not None else "—"
+        win_txt = f"{r['win']:.0f}%" if r["win"] is not None else "—"
+        med_txt = f_pct(r["med"]) if r["med"] is not None else "—"
+        body += (f'<tr><td>{esc(r["l"])}</td><td>{r["n"]:,}</td>'
+                 f'<td class="{cx(r["avg"])}">{avg_txt}</td>'
+                 f'<td>{win_txt}</td>'
+                 f'<td class="{cx(r["med"])}">{med_txt}</td></tr>')
+    with st.container(border=True, key="card_bt"):
+        st.markdown(
+            '<table class="tbl"><thead><tr><th>조건</th><th>신호</th><th>평균</th>'
+            '<th>승률</th><th>중간값</th></tr></thead><tbody>' + body + "</tbody></table>",
+            unsafe_allow_html=True)
+        st.caption(f"시가총액 상위 400종목의 저장된 일봉에서 각 조건이 성립했던 모든 날을 찾아, "
+                   f"그 뒤 {h}거래일 수익률을 모은 값입니다. 대상 {bt['universe']}종목 · "
+                   f"거래비용·세금 미반영. 수급·재료는 과거 자료가 짧아 넣지 못했습니다.")
+
+
+def render_combos(bundle, res, F):
+    ss = st.session_state
+    combos = ss.get("combos") or []
+    st.markdown(sec_h("조합 기록", "지금 조건과 결과를 저장해 두고 나중에 되살립니다"),
+                unsafe_allow_html=True)
+    c1, c2 = st.columns([1.2, 2], gap="small")
+    with c1:
+        if st.button("＋ 지금 조합 기록", key="btn_combo_save", width="stretch", type="primary"):
+            top = res.head(10)
+            rec = {
+                "id": int(time.time()),
+                "at": now_kst().strftime("%Y-%m-%d %H:%M"),
+                "summary": filter_summary(F),
+                "f": dict(F),
+                "count": int(len(res)),
+                "top": [[r["code"], r["name"], r["price"]] for _, r in top.iterrows()],
+                "codes": res["code"].tolist()[:60],
+            }
+            ss["combos"] = ([rec] + combos)[:30]
+            save_user_state()
+            flash(f"조합을 기록했습니다 — {len(res):,}종목.", "ok")
+            st.rerun()
+    with c2:
+        if combos:
+            st.caption(f"기록 {len(combos)}개 · 최근 30개 보관 · 관심종목·노트와 함께 저장됩니다.")
+
+    if not combos:
+        st.markdown('<div class="empty">아직 기록한 조합이 없습니다.<br>'
+                    '조건을 고른 뒤 「지금 조합 기록」을 눌러 보세요.</div>',
+                    unsafe_allow_html=True)
+        return
+
+    for i, c in enumerate(combos):
+        perf = combo_perf(bundle, c)
+        names = ", ".join(x[1] for x in (c.get("top") or [])[:4])
+        cid = c.get("id") or f"x{i}"
+        st.markdown(
+            f'<div class="combo"><div class="ci">'
+            f'<div class="cd">{esc(c.get("at"))} · 통과 {int(c.get("count") or 0):,}종목</div>'
+            f'<div class="cf"><b>{esc(c.get("summary"))}</b><br>{esc(names)}</div></div>'
+            f'<div class="cr"><b class="{cx(perf)}">{f_pct(perf) if perf is not None else "—"}</b>'
+            f'<span>기록 후 평균</span></div></div>', unsafe_allow_html=True)
+        b1, b2 = st.columns(2, gap="small")
+        with b1:
+            if st.button("불러오기", key=f"c_load_{cid}_{i}", width="stretch"):
+                navigate("스크리너", filters=dict(c.get("f") or default_filters()))
+        with b2:
+            if st.button("삭제", key=f"c_del_{cid}_{i}", width="stretch"):
+                ss["combos"] = [x for x in combos if (x.get("id") or f"x{combos.index(x)}") != cid]
+                save_user_state()
+                st.rerun()
 
 
 def run_backtest(bundle, horizon: int):
@@ -1844,102 +1817,6 @@ def run_backtest(bundle, horizon: int):
     return {"rows": rows, "universe": len(keep), "horizon": horizon}
 
 
-def render_backtest(bundle):
-    ss = st.session_state
-    st.markdown(
-        f'<div style="font-size:12px;color:{MUTE};line-height:1.6;margin-bottom:6px">'
-        f'시가총액 상위 400종목의 저장된 일봉(종목당 최대 400거래일)에서 각 차트 조건이 성립했던 날을 모두 찾아, '
-        f'그 뒤 N거래일 수익률을 모은 값입니다. 수급·재료는 과거 자료가 짧아 넣지 못했습니다.</div>',
-        unsafe_allow_html=True)
-    h = st.segmented_control("보유 기간", [5, 10, 20, 60], default=20, key="bt_h",
-                             format_func=lambda v: f"{v}거래일", label_visibility="collapsed")
-    h = int(h or 20)
-    key = f"{bundle.get('asof')}:{h}"
-    cache = ss.get("bt") or {}
-    if key not in cache:
-        with st.spinner("백테스트를 계산하는 중…"):
-            cache = {key: run_backtest(bundle, h)}
-            ss["bt"] = cache
-    bt = cache[key]
-    rows = bt["rows"]
-
-    st.plotly_chart(backtest_chart(rows), width="stretch", config=PLOT_CFG, key="bt_chart")
-    tb = pd.DataFrame([{"조건": r["l"], "신호": r["n"],
-                        "평균": r["avg"], "승률": r["win"], "중간값": r["med"]} for r in rows])
-    sty = tb.style.format({"신호": "{:,.0f}", "평균": "{:+.2f}%", "승률": "{:.0f}%",
-                           "중간값": "{:+.2f}%"}, na_rep="—")
-    sty = sty.map(lambda v: f"color:{UP};font-weight:600" if v > 0 else (
-        f"color:{DOWN};font-weight:600" if v < 0 else ""), subset=["평균", "중간값"])
-    st.dataframe(sty, width="stretch", hide_index=True, key="bt_table")
-    st.caption(f"대상 {bt['universe']}종목 · 보유 {h}거래일 · 거래비용·세금 미반영. "
-               f"신호가 많을수록 평균은 시장 평균에 가까워집니다.")
-
-
-def render_combos(bundle, res, F):
-    ss = st.session_state
-    combos = ss.get("combos") or []
-    st.markdown(
-        f'<div style="font-size:12px;color:{MUTE};margin-bottom:8px">'
-        f'지금 고른 조건과 통과 종목을 기록해 두고, 나중에 한 번에 되살릴 수 있습니다.</div>',
-        unsafe_allow_html=True)
-    c1, c2 = st.columns([1.4, 3])
-    with c1:
-        if st.button("＋ 지금 조합 기록", type="primary", width="stretch"):
-            top = res.head(10)
-            rec = {
-                "id": int(time.time()),
-                "at": now_kst().strftime("%Y-%m-%d %H:%M"),
-                "summary": filter_summary(F),
-                "f": dict(F),
-                "count": int(len(res)),
-                "top": [[r["code"], r["name"], r["price"]] for _, r in top.iterrows()],
-                "codes": res["code"].tolist()[:60],
-            }
-            combos.insert(0, rec)
-            ss["combos"] = combos[:30]
-            save_user_state()
-            flash(f"조합을 기록했습니다 — {len(res):,}종목.", "ok")
-            st.rerun()
-    with c2:
-        if combos:
-            st.caption(f"기록 {len(combos)}개 · 최근 30개 보관 · 관심종목·노트와 함께 저장됩니다.")
-
-    if not combos:
-        st.info("아직 기록한 조합이 없습니다. 조건을 고른 뒤 ‘지금 조합 기록’을 눌러 보세요.")
-        return
-
-    for i, c in enumerate(combos):
-        with st.container(border=True):
-            ch1, ch2, ch3 = st.columns([3.2, 1.4, 1.2])
-            with ch1:
-                st.markdown(
-                    f'<div class="ch"><b>{esc(c.get("summary"))}</b></div>'
-                    f'<div class="cs" style="color:{MUTE}">{esc(c.get("at"))} · '
-                    f'통과 <b style="color:{BRASS}">{c.get("count", 0):,}</b>종목 · '
-                    f'{esc(", ".join(x[1] for x in (c.get("top") or [])[:4]))}</div>',
-                    unsafe_allow_html=True)
-            with ch2:
-                perf = combo_perf(bundle, c)
-                if perf is not None:
-                    st.markdown(
-                        f'<div style="font-size:11px;color:{MUTE};text-align:right">기록 후 성과<br>'
-                        f'<b class="mono" style="font-size:15px;color:{pct_color(perf)}">'
-                        f'{f_pct(perf)}</b></div>', unsafe_allow_html=True)
-                else:
-                    st.markdown(f'<div style="font-size:11px;color:{MUTE};text-align:right">'
-                                f'성과 계산 불가</div>', unsafe_allow_html=True)
-            with ch3:
-                b1, b2 = st.columns(2)
-                with b1:
-                    if st.button("불러오기", key=f"c_load_{c['id']}_{i}", width="stretch"):
-                        navigate("스크리너", filters=dict(c.get("f") or default_filters()))
-                with b2:
-                    if st.button("삭제", key=f"c_del_{c['id']}_{i}", width="stretch"):
-                        ss["combos"] = [x for x in combos if x.get("id") != c.get("id")]
-                        save_user_state()
-                        st.rerun()
-
-
 def combo_perf(bundle, combo):
     """기록 시점 가격 대비 지금 가격 — 저장된 일봉이 있는 종목만."""
     top = combo.get("top") or []
@@ -1947,75 +1824,335 @@ def combo_perf(bundle, combo):
         return None
     rets = []
     for code, _n, p0 in top:
-        b = bundle["bars"].get(code)
+        b = bundle["bars"].get(str(code))
         if b is None or b.empty or not p0:
             continue
-        rets.append(b["c"].iloc[-1] / float(p0) - 1)
+        try:
+            rets.append(b["c"].iloc[-1] / float(p0) - 1)
+        except (TypeError, ValueError):
+            continue
     if not rets:
         return None
     return round(sum(rets) / len(rets) * 100, 2)
 
 
+# ================================================================ 종목 상세
+def fin_frame(fin):
+    """분기 실적 → (표, 기간 라벨)."""
+    if not fin:
+        return None, []
+    titles = fin.get("t") or []
+    labels = [str(t)[2:7] if len(str(t)) > 6 else str(t) for t in titles]
+    rows = [r for r in (fin.get("rows") or [])
+            if r and r[0] in ("매출액", "영업이익", "당기순이익")]
+    if not rows or not labels:
+        return None, []
+    data = {lab: [] for lab in labels}
+    idx = []
+    for r in rows:
+        idx.append(r[0])
+        for lab, v in zip(labels, r[1]):
+            data[lab].append(v)
+    df = pd.DataFrame(data, index=idx)
+    df.insert(0, "항목", df.index)
+    return df.reset_index(drop=True), labels
+
+
+def collect_news(bundle, code, limit=15):
+    """스냅샷 뉴스 + 실시간 뉴스를 합쳐 최신순으로."""
+    base = list(bundle["news"].get(code) or [])
+    live = []
+    try:
+        live = fetch_detail_live(code, st.session_state.get("live_nonce", 0)).get("news") or []
+    except Exception:
+        live = []
+    out, seen = [], set()
+    for x in sorted(base + live, key=lambda x: str(x.get("dt") or ""), reverse=True):
+        t = x.get("t")
+        if not t or t in seen:
+            continue
+        seen.add(t)
+        out.append(x)
+        if len(out) >= limit:
+            break
+    return out, bool(live)
+
+
+def pills_html(row) -> str:
+    pills = []
+    pills.append(f'<span class="pill{" on" if row.get("c1") else ""}">200일선 돌파</span>')
+    pills.append(f'<span class="pill{" on" if row.get("c2") else ""}">신고가 근접</span>')
+    pills.append(f'<span class="pill{" on" if row.get("c3") else ""}">정배열</span>')
+    if row.get("fok"):
+        pills.append('<span class="pill on">외국인 순매수</span>')
+    if row.get("ook"):
+        pills.append('<span class="pill on">기관 순매수</span>')
+    if row.get("turn"):
+        pills.append('<span class="pill on">흑자전환</span>')
+    return '<div class="pillrow">' + "".join(pills) + "</div>"
+
+
+def render_detail(bundle, code, key_prefix="scr", from_list=False):
+    """종목 상세 — 미니앱의 아래에서 올라오는 시트와 같은 구성."""
+    ss = st.session_state
+    code = str(code)
+    row = bundle["by_code"].get(code)
+    if not row:
+        st.warning("이 종목의 스캔 자료가 없습니다.")
+        return
+    live = (ss.get("live") or {}).get(code) or {}
+    price, pct = row.get("p"), row.get("pct")
+    src = "스캔 기준"
+    if live.get("price"):
+        price, pct = live["price"], live.get("pct")
+        src = "⚡ 실시간"
+
+    with st.container(border=True, key=f"card_detail_{key_prefix}"):
+        st.markdown('<div class="grab"></div>', unsafe_allow_html=True)
+        sc = int(row.get("sc") or 0)
+        st.markdown(
+            f'<div class="sh-h"><div class="t"><h3>{esc(row.get("name"))}</h3>'
+            f'<div class="sub">{esc(row.get("sector"))} · {code} · {src}</div></div>'
+            f'<div class="px"><b>{f_int(price)}</b>'
+            f'<span class="{cx(pct)}">{f_pct(pct)}</span></div>'
+            f'<div style="display:flex;align-items:center;gap:7px;margin-left:6px">'
+            f'{dots_html(row, 4)}'
+            f'<span style="font-size:11.5px;color:{BRASS};font-weight:700">{sc}점</span></div></div>',
+            unsafe_allow_html=True)
+
+        b1, b2, b3 = st.columns([1.1, 1, 0.7], gap="small")
+        with b1:
+            in_watch = is_watch(code)
+            if st.button("★ 관심" if in_watch else "☆ 관심 추가", key=f"{key_prefix}_watch_{code}",
+                         width="stretch"):
+                if in_watch:
+                    ss["watch"] = [c for c in ss["watch"] if str(c) != code]
+                else:
+                    ss["watch"] = list(ss.get("watch") or []) + [code]
+                save_user_state()
+                st.rerun()
+        with b2:
+            if st.button("크게 보기", key=f"{key_prefix}_book_{code}", width="stretch"):
+                navigate("차트북", code=code)
+        with b3:
+            if st.button("✕ 닫기", key=f"{key_prefix}_x_{code}", width="stretch"):
+                ss["detail_code"] = None
+                ss["detail_dismissed"] = True
+                ss["book_open"] = False
+                st.rerun()
+
+        st.markdown(pills_html(row), unsafe_allow_html=True)
+
+        bdf = bundle["bars"].get(code)
+        if bdf is None or bdf.empty:
+            bdf = (ss.get("bar_override") or {}).get(code)
+        if bdf is None or bdf.empty:
+            try:
+                with st.spinner("차트를 받아오는 중…"):
+                    bdf = fetch_bars_live(code, 300, ss.get("live_nonce", 0))
+            except Exception:
+                bdf = None
+        if bdf is not None and not bdf.empty:
+            st.plotly_chart(stock_chart(bdf, "6M"), width="stretch", config=PLOT_CFG,
+                            key=f"{key_prefix}_chart_{code}")
+        else:
+            st.caption("일봉 자료를 받지 못했습니다. 잠시 뒤 ‘↻ 실시간 갱신’을 눌러 보세요.")
+
+        # 수급
+        st.markdown(sec_h("수급", "외국인 · 기관 순매수(주)"), unsafe_allow_html=True)
+        deal = bundle["deal"].get(code)
+        if deal:
+            body = ""
+            for d in list(reversed(deal))[:5]:
+                f_, o_ = d[1], d[2]
+                body += (f'<tr><td>{esc(str(d[0])[5:])}</td>'
+                         f'<td class="{cx(f_)}">{f_:+,.0f}</td>'
+                         f'<td class="{cx(o_)}">{o_:+,.0f}</td></tr>')
+            st.markdown('<table class="tbl"><thead><tr><th>일자</th><th>외국인</th>'
+                        '<th>기관</th></tr></thead><tbody>' + body + "</tbody></table>",
+                        unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="empty">수급 자료가 없습니다.</div>', unsafe_allow_html=True)
+
+        # 실적
+        st.markdown(sec_h("실적", f"{row.get('sector') or ''} · 단위 억원"), unsafe_allow_html=True)
+        fin = bundle["fin"].get(code)
+        if not fin or not fin.get("rows"):
+            try:
+                fin = fetch_detail_live(code, ss.get("live_nonce", 0)).get("fin")
+            except Exception:
+                fin = None
+        frame, labels = fin_frame(fin)
+        if frame is not None:
+            head = "".join(f"<th>{esc(l)}</th>" for l in labels)
+            body = ""
+            for _, r in frame.iterrows():
+                cells = "".join(
+                    f'<td>{("—" if v is None or (isinstance(v, float) and pd.isna(v)) else f"{v:,.1f}")}</td>'
+                    for v in [r[l] for l in labels])
+                body += f'<tr><td>{esc(r["항목"])}</td>{cells}</tr>'
+            st.markdown('<div style="overflow-x:auto"><table class="tbl"><thead><tr>'
+                        '<th>항목</th>' + head + '</tr></thead><tbody>' + body +
+                        "</tbody></table></div>", unsafe_allow_html=True)
+            yoy = []
+            if row.get("rev") is not None and not pd.isna(row.get("rev")):
+                yoy.append("매출 YoY " + f_yoy(row["rev"]))
+            if row.get("op") is not None and not pd.isna(row.get("op")):
+                yoy.append("영업이익 YoY " + f_yoy(row["op"]))
+            if row.get("turn"):
+                yoy.append("영업이익 흑자전환")
+            if yoy:
+                st.markdown(f'<div style="font-size:12px;color:{INK2}">{esc(" · ".join(yoy))}'
+                            f'</div>', unsafe_allow_html=True)
+            st.caption(f"최근 분기 {(fin or {}).get('p') or ''} 기준 · 단위 억원")
+        else:
+            st.markdown('<div class="empty">실적 자료가 없습니다.</div>', unsafe_allow_html=True)
+
+        # 재료
+        news, live_ok = collect_news(bundle, code, 15)
+        st.markdown(sec_h("재료", f"최근 뉴스 {len(news)}건" + (" · 실시간" if live_ok else "")),
+                    unsafe_allow_html=True)
+        if news:
+            st.markdown(news_html(news), unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="empty">최근 뉴스가 없습니다.</div>', unsafe_allow_html=True)
+
+        # 내 노트
+        st.markdown(sec_h("내 노트", "이 브라우저에 저장"), unsafe_allow_html=True)
+        notes = ss.get("notes") or {}
+        cur = (notes.get(code) or {}).get("text", "")
+        txt = st.text_area("종목 노트", value=cur, key=f"{key_prefix}_note_{code}", height=90,
+                           placeholder="이 종목을 왜 보는지, 어디서 사고 어디서 팔지 적어 두세요.",
+                           label_visibility="collapsed")
+        n1, n2 = st.columns([1, 2.4], gap="small")
+        with n1:
+            if st.button("노트 저장", key=f"{key_prefix}_notesave_{code}", width="stretch"):
+                notes[code] = {"text": txt, "updated": now_kst().strftime("%Y-%m-%d %H:%M")}
+                ss["notes"] = notes
+                save_user_state()
+                flash("노트를 저장했습니다.")
+                st.rerun()
+        if (notes.get(code) or {}).get("updated"):
+            with n2:
+                st.caption(f"마지막 저장 {notes[code]['updated']}")
+
+
 # ================================================================ 3. 차트북
+def bk_summary(row) -> str:
+    t = []
+    if row.get("fok"):
+        t.append("외 " + (f"{int(row.get('fs') or 0)}일 연속"
+                          if int(row.get("fs") or 0) >= 3 else "5일 누적"))
+    if row.get("ook"):
+        t.append("기 " + (f"{int(row.get('os') or 0)}일 연속"
+                          if int(row.get("os") or 0) >= 3 else "5일 누적"))
+    if row.get("big"):
+        t.append("대규모")
+    if row.get("glob"):
+        t.append("해외")
+    if row.get("rev") is not None and not pd.isna(row.get("rev")):
+        t.append("매출 " + f_yoy(row["rev"]))
+    elif row.get("op") is not None and not pd.isna(row.get("op")):
+        t.append("영업 " + f_yoy(row["op"]))
+    if not t:
+        t.append("업종 상승" if row.get("d3") else ("정배열" if row.get("c3") else "—"))
+    return " · ".join(t[:3])
+
+
+def bk_card_html(bundle, row) -> str:
+    code = str(row["code"])
+    bdf = bundle["bars"].get(code)
+    vals = bdf["c"].tolist()[-40:] if bdf is not None and not bdf.empty else []
+    color = UP if (row.get("pct") or 0) >= 0 else DOWN
+    spark = sparkline(vals, color)
+    ma_txt = ""
+    for i, (lab, key) in enumerate((("20", "ma20"), ("50", "ma50"),
+                                    ("150", "ma150"), ("200", "ma200"))):
+        v = row.get(key)
+        if v is None or pd.isna(v):
+            ma_txt += f'<span style="color:{LINE}">{lab}</span> '
+        else:
+            col = UP if (row.get("price") or 0) >= v else MUTE
+            ma_txt += f'<span style="color:{col}">{lab}</span> '
+    return (
+        f'<div class="card bk">'
+        f'<div class="nm">{esc(row.get("name"))}<em>{esc(row.get("sector"))}</em></div>'
+        f'{spark}'
+        f'<div class="pv">{f_int(row.get("price"))}</div>'
+        f'<div class="pc {cx(row.get("pct"))}">{f_pct(row.get("pct"))}'
+        f'<span style="float:right;color:{MUTE};font-weight:400">{int(row.get("sc") or 0)}/5</span></div>'
+        f'<div class="mam">{ma_txt}</div>'
+        f'<div class="bksum">{esc(bk_summary(row))}</div></div>'
+    )
+
+
 def page_book(bundle):
     ss = st.session_state
     df = bundle["stocks"]
     if ss.pop("_clear_add", False):
         ss["add_q"] = ""
-    watch = [c for c in ss.get("watch", []) if c]
+    watch = [str(c) for c in ss.get("watch", []) if c]
     names = dict(zip(df["code"], df["name"]))
 
-    st.markdown(
-        f'<div class="phead"><h1>차트북</h1>'
-        f'<span class="psub">관심종목과 스크리너 상위 종목을 일봉·수급·실적·재료로 한눈에</span>'
-        f'<span class="sp"></span>'
-        f'<span class="tag">관심 <b>{len(watch)}</b>종목</span></div>',
-        unsafe_allow_html=True)
+    if ss.get("book_open"):
+        code = str(ss.get("book_code") or PIN_CODE)
+        render_detail(bundle, code, key_prefix="bk")
+        st.markdown('<div style="height:6px"></div>', unsafe_allow_html=True)
 
-    left, right = st.columns([1, 3.1], gap="medium")
-    with left:
-        with st.container(border=True):
-            st.markdown(f'<div style="font-size:12px;color:{INK2};font-weight:600;margin-bottom:6px">'
-                        f'★ 관심종목</div>', unsafe_allow_html=True)
-            for code in watch:
-                nm = names.get(code) or bundle["by_code"].get(code, {}).get("n") or code
-                sel = code == ss.get("book_code")
-                label = f"{'▶ ' if sel else ''}{nm}"
-                if st.button(label, key=f"wb_{code}", width="stretch"):
+    st.markdown(sec_h("내 서재", f"관심 {len(watch)}종목 · 누르면 상세가 열립니다"),
+                unsafe_allow_html=True)
+    if watch:
+        with st.container(key="bookgrid"):
+            for code in watch[:24]:
+                row = bundle["by_code"].get(code)
+                if not row:
+                    continue
+                if clickable(f"bk_{code}", bk_card_html(bundle, row), label="›"):
                     ss["book_code"] = code
+                    ss["book_open"] = True
                     st.rerun()
-            st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
-            with st.form("add_watch", border=False):
-                q = st.text_input("종목 추가", placeholder="종목명 또는 6자리 코드",
-                                  label_visibility="collapsed", key="add_q")
-                submitted = st.form_submit_button("관심종목에 추가", width="stretch")
-            if submitted and (q or "").strip():
-                code = resolve_code(df, q.strip())
-                if code and code not in ss["watch"]:
-                    ss["watch"] = ss["watch"] + [code]
-                    ss["book_code"] = code
-                    ss["_clear_add"] = True
-                    save_user_state()
-                    flash(f"{names.get(code, code)} — 관심종목에 담았습니다.")
-                    st.rerun()
-                elif code:
-                    flash("이미 담겨 있는 종목입니다.", "info")
-                else:
-                    flash(f"‘{q}’에 해당하는 종목을 찾지 못했습니다.", "warn")
+    else:
+        st.markdown('<div class="empty">관심 종목이 없습니다. 종목을 열어 「☆ 관심 추가」를 '
+                    '눌러 보세요.</div>', unsafe_allow_html=True)
 
-        with st.container(border=True):
-            st.markdown(f'<div style="font-size:12px;color:{INK2};font-weight:600;margin-bottom:6px">'
-                        f'오늘의 스크리너 상위</div>', unsafe_allow_html=True)
-            top = df.head(8)
-            for _, r in top.iterrows():
-                if st.button(f"{r['name']} · {int(r['sc'])}점", key=f"tp_{r['code']}",
-                             width="stretch"):
-                    ss["book_code"] = r["code"]
-                    st.rerun()
+    with st.form("add_watch", border=False):
+        a1, a2 = st.columns([2, 1], gap="small")
+        with a1:
+            q = st.text_input("종목 추가", placeholder="종목명 또는 6자리 코드",
+                              label_visibility="collapsed", key="add_q")
+        with a2:
+            submitted = st.form_submit_button("관심종목 추가", width="stretch")
+    if submitted and (q or "").strip():
+        code = resolve_code(df, q.strip())
+        if code and code not in watch:
+            ss["watch"] = list(ss.get("watch") or []) + [code]
+            ss["book_code"] = code
+            ss["book_open"] = True
+            ss["_clear_add"] = True
+            save_user_state()
+            flash(f"{names.get(code, code)} — 관심종목에 담았습니다.")
+            st.rerun()
+        elif code:
+            flash("이미 담겨 있는 종목입니다.", "info")
+            st.rerun()
+        else:
+            flash(f"‘{q}’에 해당하는 종목을 찾지 못했습니다.", "warn")
+            st.rerun()
 
-    with right:
-        code = ss.get("book_code") or PIN_CODE
-        render_stock_detail(bundle, code)
+    top = df.head(12)
+    st.markdown(sec_h("스크리너 상위", "오늘 점수 상위 12종목"), unsafe_allow_html=True)
+    if top.empty:
+        st.markdown('<div class="empty">통과 종목이 없습니다.</div>', unsafe_allow_html=True)
+        return
+    with st.container(key="bookgrid2"):
+        for _, r in top.iterrows():
+            code = str(r["code"])
+            if code in watch:
+                continue
+            if clickable(f"bkt_{code}", bk_card_html(bundle, r), label=f"{r['name']} 보기"):
+                ss["book_code"] = code
+                ss["book_open"] = True
+                st.rerun()
 
 
 def resolve_code(df, q):
@@ -2032,236 +2169,73 @@ def resolve_code(df, q):
     return None
 
 
-def render_stock_detail(bundle, code):
-    ss = st.session_state
-    df = bundle["stocks"]
-    row = bundle["by_code"].get(code)
-    live = (ss.get("live") or {}).get(code) or {}
-
-    name = (row or {}).get("n") or code
-    sector = (row or {}).get("s") or "—"
-    bdf = bundle["bars"].get(code)
-    if bdf is None or bdf.empty:
-        bdf = ss.get("bar_override", {}).get(code)
-    if bdf is None or bdf.empty:
-        try:
-            with st.spinner("차트를 받아오는 중…"):
-                bdf = fetch_bars_live(code, 300, ss.get("live_nonce", 0))
-        except Exception:
-            bdf = None
-
-    price = (row or {}).get("p")
-    pct = (row or {}).get("pct")
-    if live.get("price"):
-        price, pct = live["price"], live.get("pct")
-    elif bdf is not None and not bdf.empty:
-        price = bdf["c"].iloc[-1]
-        if len(bdf) > 1:
-            pct = (bdf["c"].iloc[-1] / bdf["c"].iloc[-2] - 1) * 100
-
-    sc = int((row or {}).get("sc") or 0)
-    dots = [(row or {}).get(f"d{i}", 0) for i in range(5)]
-    dot_html = "".join(
-        f'<span class="dot {"on" if d else ""}">{DOT_CHARS[i]}</span>' for i, d in enumerate(dots))
-    st.markdown(
-        f'<div class="bkhead"><div><h2>{esc(name)}</h2>'
-        f'<div class="sub">{esc(sector)} · {esc(code)} · '
-        f'{"⚡ 실시간" if live.get("price") else "스캔 기준"}</div></div>'
-        f'<div class="px"><b class="mono">{f_int(price)}</b>'
-        f'<span class="mono" style="color:{pct_color(pct)}">{f_pct(pct)}</span></div>'
-        f'<div style="display:flex;align-items:center;gap:8px;margin-left:6px">'
-        f'<span class="dots">{dot_html}</span>'
-        f'<span style="font-size:11.5px;color:{BRASS};font-weight:700">{sc}점</span></div></div>',
-        unsafe_allow_html=True)
-
-    if bdf is None or bdf.empty:
-        st.warning("일봉 자료를 받지 못했습니다. 잠시 뒤 ‘차트 새로고침’을 눌러 보세요.")
-    else:
-        c1, c2, c3 = st.columns([2, 1.1, 1])
-        with c1:
-            period = st.segmented_control("기간", ["3M", "6M", "1Y"], default="6M",
-                                          key="b_period", label_visibility="collapsed")
-        with c2:
-            if st.button("차트 새로고침", width="stretch"):
-                ss["live_nonce"] = (ss.get("live_nonce") or 0) + 1
-                try:
-                    nb = fetch_bars_live(code, 300, ss["live_nonce"])
-                    ss.setdefault("bar_override", {})[code] = nb
-                    flash("차트를 최신 일봉으로 갱신했습니다.")
-                    st.rerun()
-                except Exception as e:  # noqa: BLE001
-                    flash(f"차트를 받지 못했습니다: {e}", "warn")
-        with c3:
-            in_watch = code in ss.get("watch", [])
-            if st.button("★ 관심 해제" if in_watch else "☆ 관심 추가", width="stretch"):
-                if in_watch:
-                    ss["watch"] = [c for c in ss["watch"] if c != code]
-                else:
-                    ss["watch"] = ss["watch"] + [code]
-                save_user_state()
-                st.rerun()
-        st.plotly_chart(stock_chart(bdf, period or "6M", code), width="stretch",
-                        config=PLOT_CFG, key=f"bk_chart_{code}")
-
-    if row:
-        st.markdown(condition_tags(row), unsafe_allow_html=True)
-
-    b1, b2 = st.columns([1, 1.25], gap="medium")
-    with b1:
-        st.markdown(f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:10px 0 2px">'
-                    f'5일 수급</div>', unsafe_allow_html=True)
-        deal = bundle["deal"].get(code)
-        if deal:
-            fig = supply_chart(deal)
-            if fig:
-                st.plotly_chart(fig, width="stretch", config=PLOT_CFG, key=f"bk_sup_{code}")
-            d = pd.DataFrame(deal, columns=["일자", "외국인", "기관"]).tail(5).iloc[::-1]
-            d["일자"] = d["일자"].astype(str).str[5:].str.replace("-", "/")
-            sty = d.style.format({"외국인": "{:+,.0f}", "기관": "{:+,.0f}"}, na_rep="—")
-            sty = sty.map(lambda v: f"color:{UP};font-weight:600" if v > 0 else (
-                f"color:{DOWN};font-weight:600" if v < 0 else ""), subset=["외국인", "기관"])
-            st.dataframe(sty, width="stretch", hide_index=True, height=190,
-                         key=f"bk_deal_{code}")
-        else:
-            st.caption("수급 자료가 없습니다.")
-    with b2:
-        st.markdown(f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:10px 0 2px">'
-                    f'분기 실적 <span style="font-size:10px;color:{MUTE}">단위 억원</span></div>',
-                    unsafe_allow_html=True)
-        fin = bundle["fin"].get(code)
-        if not fin or not fin.get("rows"):
-            try:
-                fin = fetch_detail_live(code, ss.get("live_nonce", 0)).get("fin")
-            except Exception:
-                fin = None
-        frame, labels = fin_frame(fin)
-        if frame is not None:
-            sty = frame.style.format({c: "{:,.1f}" for c in labels}, na_rep="—")
-            st.dataframe(sty, width="stretch", hide_index=True, height=190,
-                         key=f"bk_fin_{code}")
-            txt = []
-            if row and row.get("rev") is not None:
-                txt.append(f"매출 {row['rev']:+.1f}%")
-            if row and row.get("op") is not None:
-                txt.append(f"영업익 {row['op']:+.1f}%")
-            if row and row.get("turn"):
-                txt.append("영업익 흑자전환")
-            if txt:
-                st.caption(" · ".join(txt) + f" (최근 분기 {fin.get('p') or ''})")
-        else:
-            st.caption("실적 자료가 없습니다.")
-
-    news, live_ok = collect_news(bundle, code, 15)
-    st.markdown(
-        f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:14px 0 4px">'
-        f'재료 · 최근 뉴스 <span style="font-size:10px;color:{MUTE}">{len(news)}건'
-        f'{" · 실시간" if live_ok else ""}</span></div>', unsafe_allow_html=True)
-    if news:
-        st.markdown(news_html(news), unsafe_allow_html=True)
-    else:
-        st.caption("최근 뉴스가 없습니다.")
-
-    st.markdown(f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:14px 0 4px">'
-                f'내 종목 노트</div>', unsafe_allow_html=True)
-    notes = ss.get("notes") or {}
-    cur = (notes.get(code) or {}).get("text", "")
-    txt = st.text_area("종목 노트", value=cur, key=f"note_{code}", height=100,
-                       placeholder="왜 보는지, 어디서 사고 어디서 팔지 적어 두세요.",
-                       label_visibility="collapsed")
-    n1, n2 = st.columns([1, 3])
-    with n1:
-        if st.button("노트 저장", type="primary", width="stretch", key=f"note_save_{code}"):
-            notes[code] = {"text": txt, "updated": now_kst().strftime("%Y-%m-%d %H:%M")}
-            ss["notes"] = notes
-            save_user_state()
-            flash("노트를 저장했습니다.")
-            st.rerun()
-    if (notes.get(code) or {}).get("updated"):
-        with n2:
-            st.caption(f"마지막 저장 {notes[code]['updated']}")
-
-
-# ================================================================ 4. 연구 노트
+# ================================================================ 4. 연구
 def page_notes(bundle):
     ss = st.session_state
     df = bundle["stocks"]
-    st.markdown(
-        f'<div class="phead"><h1>연구 노트</h1>'
-        f'<span class="psub">조건 메모와 종목 노트를 한곳에 — 내려받아 보관할 수 있습니다</span>'
-        f'<span class="sp"></span>'
-        f'<span class="tag">관심 <b>{len(ss.get("watch", []))}</b> · '
-        f'기록 <b>{len(ss.get("combos", []))}</b></span></div>',
-        unsafe_allow_html=True)
+    names = dict(zip(df["code"], df["name"]))
 
     if ss.get("flash"):
         show_flash()
 
+    st.markdown(sec_h("연구 노트", "이 브라우저에 저장 · 내려받아 보관"), unsafe_allow_html=True)
     with st.container(border=True):
-        st.markdown(f'<div style="font-size:13px;color:{INK2};font-weight:600">조건 메모</div>',
+        st.markdown('<div class="fh"><b>나만의 조건 메모</b><i>'
+                    + now_kst().strftime("%Y.%m.%d %H:%M") + '</i></div>',
                     unsafe_allow_html=True)
         memo = st.text_area(
-            "조건 메모", value=ss.get("memo", ""), height=200, key="memo_area",
+            "조건 메모", value=ss.get("memo", ""), height=170, key="memo_area",
             label_visibility="collapsed",
             placeholder="예) 200일선 돌파 뒤 거래대금 500억 이상만 본다. 외국인 3일 연속이면 더 믿는다.")
-        c1, c2, c3 = st.columns([1.2, 1.2, 2.4])
+        c1, c2 = st.columns([1, 1.4], gap="small")
         with c1:
-            if st.button("메모 저장", type="primary", width="stretch"):
+            if st.button("메모 저장", type="primary", width="stretch", key="memo_save"):
                 ss["memo"] = memo
                 save_user_state()
                 flash("조건 메모를 저장했습니다.")
                 st.rerun()
         with c2:
-            st.download_button("⬇️ 메모 내려받기", memo.encode("utf-8"),
-                               file_name=f"trendrec_memo_{now_kst():%Y%m%d}.md",
+            st.download_button("⬇ 메모 내려받기", memo.encode("utf-8"),
+                               file_name=f"추세추종_메모_{now_kst():%Y%m%d}.md",
                                mime="text/markdown", width="stretch")
-        with c3:
-            if ss.get("memo"):
-                st.caption("저장된 메모는 관심종목·노트와 함께 data/user_state.json에 보관됩니다.")
 
-    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
-    st.markdown(f'<div style="font-size:13px;color:{INK2};font-weight:600;margin-bottom:6px">'
-                f'종목 노트</div>', unsafe_allow_html=True)
+    # 종목 노트
     notes = ss.get("notes") or {}
-    watch = ss.get("watch") or []
-    codes = list(dict.fromkeys(watch + list(notes.keys())))
-    if not codes:
-        st.info("관심종목을 담으면 여기에 노트가 모입니다.")
-    names = dict(zip(df["code"], df["name"]))
-    with st.container(border=True):
-        for code in codes[:30]:
-            nm = names.get(code) or bundle["by_code"].get(code, {}).get("n") or code
-            cur = (notes.get(code) or {}).get("text", "")
-            with st.expander(f"{nm} · {code}", expanded=False):
-                t = st.text_area("노트", value=cur, key=f"n_{code}", height=110,
-                                 label_visibility="collapsed")
-                b1, b2 = st.columns([1, 3])
-                with b1:
-                    if st.button("저장", key=f"ns_{code}", width="stretch"):
-                        notes[code] = {"text": t, "updated": now_kst().strftime("%Y-%m-%d %H:%M")}
-                        ss["notes"] = notes
-                        save_user_state()
-                        flash(f"{nm} 노트를 저장했습니다.")
-                        st.rerun()
-                if (notes.get(code) or {}).get("updated"):
-                    with b2:
-                        st.caption(f"마지막 저장 {notes[code]['updated']}")
+    st.markdown(sec_h("종목 노트", f"{len(notes)}종목"), unsafe_allow_html=True)
+    if not notes:
+        st.markdown('<div class="empty">종목을 열어 적은 메모가 여기에 모입니다.</div>',
+                    unsafe_allow_html=True)
+    else:
+        with st.container(key="list"):
+            for code, v in list(notes.items())[:20]:
+                nm = names.get(code) or bundle["by_code"].get(code, {}).get("n") or code
+                snippet = (v.get("text") or "").strip().replace("\n", " ")[:90]
+                html = (f'<div class="rowcard"><div class="rl">'
+                        f'<div class="rid"><b>{esc(nm)}</b><em>{code} · '
+                        f'{esc(v.get("updated") or "")}</em></div></div>'
+                        f'<div class="rr" style="padding-left:0;margin-top:4px">'
+                        f'<span class="rmeta">{esc(snippet)}</span></div></div>')
+                if clickable(f"note_{code}", html, label="›"):
+                    ss["book_code"] = code
+                    ss["book_open"] = True
+                    navigate("차트북", code=code)
 
-    # 전체 노트 md 내려받기
-    lines = [f"# 나만의 추세추종 서재 — 연구 노트", "",
-             f"- 기준일: {bundle.get('asof')}", f"- 내려받은 때: {now_kst():%Y-%m-%d %H:%M}", ""]
-    if ss.get("memo"):
-        lines += ["## 조건 메모", "", ss["memo"], ""]
-    if notes:
-        lines += ["## 종목 노트", ""]
-        for code, v in notes.items():
-            nm = names.get(code, code)
-            lines += [f"### {nm} ({code})", "", v.get("text", ""), ""]
-    if ss.get("combos"):
-        lines += ["## 기록한 조합", ""]
-        for c in ss["combos"]:
-            lines += [f"- {c.get('at')} · {c.get('summary')} · {c.get('count')}종목"]
-    st.download_button("⬇️ 연구 노트 전체 내려받기 (Markdown)", "\n".join(lines).encode("utf-8"),
-                       file_name=f"trendrec_notes_{now_kst():%Y%m%d}.md", mime="text/markdown")
+    # 엑셀 내보내기
+    st.markdown(sec_h("엑셀 내보내기", "엑셀에서 바로 열리는 UTF-8 CSV · 서식 있는 XLSX"),
+                unsafe_allow_html=True)
+    exp_all = export_frame(df)
+    c1, c2 = st.columns(2, gap="small")
+    with c1:
+        st.download_button(f"전체 {len(df):,}종목 CSV",
+                           exp_all.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"추세추종_전체_{bundle.get('asof') or ''}.csv",
+                           mime="text/csv", width="stretch")
+    with c2:
+        if st.button("내보내기 화면 열기", width="stretch", key="go_export"):
+            navigate("내보내기")
+
+    # 조합 기록
+    render_combos(bundle, df, ss.get("F") or default_filters())
 
 
 # ================================================================ 5. 내보내기
@@ -2271,65 +2245,57 @@ def page_export(bundle):
     F = ss.get("F") or default_filters()
     res, _ = apply_filters(df, F)
 
-    st.markdown(
-        f'<div class="phead"><h1>내보내기</h1>'
-        f'<span class="psub">스크리너 결과를 엑셀(.xlsx)이나 CSV로 — 숫자는 그대로, 서식은 보기 좋게</span>'
-        f'<span class="sp"></span>'
-        f'<span class="tag">기준일 <b>{esc(bundle.get("asof"))}</b></span></div>',
-        unsafe_allow_html=True)
-
     if ss.get("flash"):
         show_flash()
 
+    st.markdown(sec_h("내보내기", "스크리너 결과를 엑셀(.xlsx)이나 CSV로"),
+                unsafe_allow_html=True)
     st.markdown(
-        f'<div style="font-size:12.5px;color:{INK2};margin-bottom:8px">'
-        f'현재 스크리너 조건 · <b style="color:{BRASS}">{esc(filter_summary(F))}</b> · '
+        f'<div class="sumline">지금 조건 · <b>{esc(filter_summary(F))}</b> · '
         f'<b>{len(res):,}</b>종목</div>', unsafe_allow_html=True)
 
-    scope = st.radio("내보낼 범위", ["현재 스크리너 조건", "전체 종목", "관심종목"],
-                     horizontal=True, key="exp_scope")
-    if scope == "현재 스크리너 조건":
-        target = res
-    elif scope == "전체 종목":
+    scope = st.segmented_control("내보낼 범위", ["현재 조건", "전체 종목", "관심종목"],
+                                 default="현재 조건", key="exp_scope",
+                                 label_visibility="collapsed")
+    if scope == "전체 종목":
         target = df.copy().reset_index(drop=True)
-        target.insert(0, "rank", range(1, len(target) + 1))
-    else:
-        watch = ss.get("watch") or []
+    elif scope == "관심종목":
+        watch = [str(c) for c in (ss.get("watch") or [])]
         target = df[df["code"].isin(watch)].copy().reset_index(drop=True)
-        target.insert(0, "rank", range(1, len(target) + 1))
+    else:
+        target = res
 
     if target.empty:
-        st.warning("내보낼 종목이 없습니다.")
+        st.markdown('<div class="empty">내보낼 종목이 없습니다.</div>', unsafe_allow_html=True)
         return
 
     expdf = export_frame(target)
     stamp = now_kst().strftime("%Y%m%d_%H%M")
     meta = {"기준일": bundle.get("asof"),
             "스캔 시각": datetime.fromtimestamp(bundle.get("generated") or 0, KST).strftime("%Y-%m-%d %H:%M"),
-            "범위": scope, "조건": filter_summary(F) if scope == "현재 스크리너 조건" else "—",
+            "범위": scope, "조건": filter_summary(F) if scope == "현재 조건" else "—",
             "종목 수": len(expdf),
             "출처": "네이버 증권 공개 데이터 · 나만의 추세추종 서재"}
 
-    st.markdown(f'<div style="font-size:12px;color:{MUTE};margin:6px 0">{len(expdf):,}행 × '
-                f'{len(expdf.columns)}열</div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown(f'<div class="fnote" style="font-size:12px">{len(expdf):,}행 × '
+                    f'{len(expdf.columns)}열</div>', unsafe_allow_html=True)
+        c1, c2 = st.columns(2, gap="small")
+        with c1:
+            try:
+                xls = to_xlsx(expdf, "스크리너", meta)
+                st.download_button(f"⬇ 엑셀 (.xlsx · {len(xls) / 1024:,.0f} KB)", xls,
+                                   file_name=f"추세추종_{stamp}.xlsx",
+                                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                   type="primary", width="stretch")
+            except Exception as e:  # noqa: BLE001
+                st.warning(f"엑셀을 만들지 못했습니다({e}). CSV를 이용해 주세요.")
+        with c2:
+            st.download_button("⬇ CSV (UTF-8)", expdf.to_csv(index=False).encode("utf-8-sig"),
+                               file_name=f"추세추종_{stamp}.csv", mime="text/csv",
+                               width="stretch")
 
-    c1, c2 = st.columns(2)
-    with c1:
-        try:
-            xls = to_xlsx(expdf, "스크리너", meta)
-            st.download_button(
-                f"⬇️ 엑셀 내려받기 (.xlsx · {len(xls) / 1024:,.0f} KB)", xls,
-                file_name=f"trendrec_{stamp}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                type="primary", width="stretch")
-        except Exception as e:  # noqa: BLE001
-            st.warning(f"엑셀을 만들지 못했습니다({e}). CSV를 이용해 주세요.")
-    with c2:
-        st.download_button(f"⬇️ CSV (UTF-8 BOM)", expdf.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"trendrec_{stamp}.csv", mime="text/csv", width="stretch")
-
-    st.markdown(f'<div style="font-size:12.5px;color:{INK2};font-weight:600;margin:16px 0 4px">'
-                f'미리보기</div>', unsafe_allow_html=True)
+    st.markdown(sec_h("미리보기", "앞 30행"), unsafe_allow_html=True)
     st.dataframe(expdf.head(30), width="stretch", hide_index=True, height=340)
 
     with st.expander("데이터 갱신 방법", expanded=False):
@@ -2339,7 +2305,7 @@ def page_export(bundle):
             "- **수동** — 저장소를 받은 뒤 `python scanner.py`를 실행하고 바뀐 `data/`를 커밋하세요.\n"
             "- **기존 DB가 있을 때** — `python scanner.py --from-db <경로>/trendrec.sqlite3`로 "
             "네트워크 없이 스냅샷을 만들 수 있습니다.\n"
-            "- 앱 안의 **🔄 실시간 새로고침**은 지수·관심종목·상위 종목의 현재가만 당겨옵니다.")
+            "- 앱 안의 **↻ 실시간 갱신**은 지수·관심종목·상위 종목의 현재가만 당겨옵니다.")
 
 
 # ================================================================ 실행
@@ -2349,7 +2315,9 @@ def main():
 
     bundle = get_bundle()
     if bundle is None:
-        st.markdown("## 📚 나만의 추세추종 서재")
+        st.markdown('<div class="bar"><div class="seal">書</div>'
+                    '<div class="brand">추세추종 서재<em>전종목 스캔</em></div></div>',
+                    unsafe_allow_html=True)
         st.error("스캔 데이터가 없습니다. 프로젝트 폴더의 `data/market_snapshot.json.gz`를 확인해 주세요.")
         st.markdown(
             "```bash\n"
@@ -2360,7 +2328,8 @@ def main():
             "```")
         st.stop()
 
-    sidebar(bundle)
+    topbar(bundle)
+    nav_bar()
     show_flash()
 
     nav = st.session_state.get("nav", "시장")
@@ -2370,13 +2339,13 @@ def main():
         page_screener(bundle)
     elif nav == "차트북":
         page_book(bundle)
-    elif nav == "연구 노트":
+    elif nav == "연구":
         page_notes(bundle)
     elif nav == "내보내기":
         page_export(bundle)
 
     st.markdown(
-        '<div class="foot-note">나만의 추세추종 서재 · 네이버 증권 공개 데이터 기준 · '
+        '<div class="foot">나만의 추세추종 서재 · 네이버 증권 공개 데이터 기준 · '
         '차트 조건은 참고 지표이며 투자 판단과 손익의 책임은 본인에게 있습니다.</div>',
         unsafe_allow_html=True)
 

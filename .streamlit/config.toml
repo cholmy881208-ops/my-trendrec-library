@@ -1,9 +1,10 @@
 [theme]
-base = "dark"
-primaryColor = "#c9a86b"
-backgroundColor = "#141310"
-secondaryBackgroundColor = "#1c1a15"
-textColor = "#ece4d2"
+# 피클 미니앱(나만의 추세추종 서재)과 같은 종이색 · 금色 테마
+base = "light"
+primaryColor = "#8b6a37"
+backgroundColor = "#f4eee0"
+secondaryBackgroundColor = "#fbf7ec"
+textColor = "#211e19"
 font = "sans serif"
 
 [server]
