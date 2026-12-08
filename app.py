@@ -640,7 +640,8 @@ def init_state():
 
 def default_filters():
     return {"c": [], "cm": "or", "s": [], "sm": "or", "mat": [], "hot": False,
-            "sec": [], "e": [], "q": "", "min": 0, "sort": "점수 높은 순", "n": 100}
+            "sec": [], "e": [], "q": "", "min": 0, "min_tval": 100, "min_mcap": 4000,
+            "sort": "점수 높은 순", "n": 100}
 
 
 def apply_pending():
@@ -660,6 +661,8 @@ def apply_pending():
         ss["f_sec"] = list(pf.get("sec", []))
         ss["f_q"] = pf.get("q", "")
         ss["f_min"] = int(pf.get("min", 0) or 0)
+        ss["f_min_tval"] = int(pf.get("min_tval", 100) or 0)
+        ss["f_min_mcap"] = int(pf.get("min_mcap", 4000) or 0)
         ss["f_sort"] = pf.get("sort") or "점수 높은 순"
         ss["F"] = dict(default_filters(), **pf)
     pc = ss.pop("_pending_code", None)
@@ -766,6 +769,12 @@ def apply_filters(df: pd.DataFrame, F: dict):
     mn = int(F.get("min") or 0)
     if mn > 0:
         m &= df["sc"] >= mn
+    mt = int(F.get("min_tval") or 0)
+    if mt > 0:
+        m &= df["tval"].fillna(0) >= mt
+    mm_cap = int(F.get("min_mcap") or 0)
+    if mm_cap > 0:
+        m &= (df["mcap"].fillna(0) / 1e8) >= mm_cap
     out = df[m].copy()
     key, asc = SORTS.get(F.get("sort") or "점수 높은 순", SORTS["점수 높은 순"])
     cols = [k for k in key if k in out.columns]
@@ -795,6 +804,10 @@ def filter_summary(F: dict):
         parts.append("실 " + "+".join({"rev": "매출", "op": "영업익", "turn": "흑전"}[k] for k in F["e"]))
     if F.get("min"):
         parts.append("%d점↑" % int(F["min"]))
+    if F.get("min_tval"):
+        parts.append("거래대금 %s억↑" % f"{int(F['min_tval']):,}")
+    if F.get("min_mcap"):
+        parts.append("시총 %s억↑" % f"{int(F['min_mcap']):,}")
     if F.get("q"):
         parts.append("'%s'" % F["q"])
     return " · ".join(parts) if parts else "조건 없음 (전 종목)"
@@ -814,7 +827,8 @@ def table_frame(df: pd.DataFrame):
         "재": df["d2"].map({1: "●", 0: ""}),
         "시": df["d3"].map({1: "●", 0: ""}),
         "실": df["d4"].map({1: "●", 0: ""}),
-        "거래대금(억)": df["tval"], "외국인5일(주)": df["fsum"],
+        "거래대금(억)": df["tval"], "시총(억)": (df["mcap"] / 1e8).round(0),
+        "외국인5일(주)": df["fsum"],
         "매출YoY": df["rev"], "영업익YoY": df["op"], "전고점대비": df["c2x"],
     })
     return out
@@ -823,7 +837,7 @@ def table_frame(df: pd.DataFrame):
 def style_table(df: pd.DataFrame):
     fmt = {
         "순위": "{:.0f}", "현재가": "{:,.0f}", "점수": "{:.0f}",
-        "거래대금(억)": "{:,.1f}", "외국인5일(주)": "{:,.0f}",
+        "거래대금(억)": "{:,.1f}", "시총(억)": "{:,.0f}", "외국인5일(주)": "{:,.0f}",
         "매출YoY": "{:+.1f}", "영업익YoY": "{:+.1f}", "전고점대비": "{:+.1f}",
     }
 
@@ -853,7 +867,7 @@ def style_table(df: pd.DataFrame):
 
 def youtube_cols():
     return ["순위", "종목명", "코드", "업종", "현재가", "등락률", "점수",
-            "차", "수", "재", "시", "실", "거래대금(억)", "외국인5일(주)",
+            "차", "수", "재", "시", "실", "거래대금(억)", "시총(억)", "외국인5일(주)",
             "매출YoY", "영업익YoY", "전고점대비"]
 
 
@@ -1306,6 +1320,8 @@ def sync_filters_from_widgets():
     F["sec"] = list(ss.get("f_sec") or [])
     F["q"] = ss.get("f_q", "")
     F["min"] = int(ss.get("f_min") or 0)
+    F["min_tval"] = int(ss.get("f_min_tval") or 0)
+    F["min_mcap"] = int(ss.get("f_min_mcap") or 0)
     F["sort"] = ss.get("f_sort") or "점수 높은 순"
     F["n"] = int(ss.get("f_n") or 100)
     ss["F"] = F
@@ -1329,6 +1345,8 @@ def page_screener(bundle):
         ss["f_sec"] = list(F0["sec"])
         ss["f_q"] = F0["q"]
         ss["f_min"] = int(F0["min"])
+        ss["f_min_tval"] = int(F0.get("min_tval", 100) or 0)
+        ss["f_min_mcap"] = int(F0.get("min_mcap", 4000) or 0)
         ss["f_sort"] = F0["sort"]
         ss["f_n"] = int(F0["n"])
 
@@ -1415,6 +1433,16 @@ def page_screener(bundle):
                 ss["F"] = default_filters()
                 ss["_pending_filters"] = default_filters()
                 st.rerun()
+
+        m1, m2 = st.columns(2)
+        with m1:
+            st.selectbox("최소 거래대금", [0, 50, 100, 300, 500, 1000], key="f_min_tval",
+                         format_func=lambda v: "거래대금 전체" if v == 0 else f"거래대금 {v:,}억↑",
+                         label_visibility="collapsed")
+        with m2:
+            st.selectbox("최소 시가총액", [0, 1000, 2000, 4000, 5000, 10000], key="f_min_mcap",
+                         format_func=lambda v: "시총 전체" if v == 0 else f"시총 {v:,}억↑",
+                         label_visibility="collapsed")
 
     F = sync_filters_from_widgets()
     res, counts = apply_filters(df, F)
