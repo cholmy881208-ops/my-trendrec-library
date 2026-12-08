@@ -217,11 +217,12 @@ hr{border-color:var(--line)}
 .dnote{font-size:10.5px;color:var(--mute);margin-top:5px}
 
 /* ---------- 목록 행 ---------- */
-.rowcard{text-align:left;width:100%;border:1px solid var(--line2);background:var(--card);
+.rowcard{text-align:left;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden;
+  border:1px solid var(--line2);background:var(--card);
   border-radius:12px;padding:9px 11px;margin:0 0 7px;cursor:pointer}
 .rowcard:hover{background:var(--card2)}
 .rowcard.pinned{border-color:var(--brass2);box-shadow:0 0 0 1px var(--brass2) inset}
-.rl{display:flex;align-items:center;gap:9px}
+.rl{display:flex;align-items:center;gap:9px;min-width:0}
 .score{width:37px;height:30px;flex:0 0 auto;border-radius:9px;display:grid;place-items:center;
   font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:-.04em;border:1.5px solid var(--line);
   color:var(--mute);background:transparent}
@@ -243,8 +244,8 @@ hr{border-color:var(--line)}
 .rp{text-align:right;flex:0 0 auto}
 .rp b{display:block;font-family:var(--mono);font-size:14px;font-weight:600}
 .rp span{font-size:11.5px;font-weight:600;font-family:var(--mono)}
-.rr{display:flex;align-items:center;gap:7px;margin-top:6px;padding-left:46px;flex-wrap:wrap}
-.dots{display:inline-flex;gap:3px}
+.rr{display:flex;align-items:center;gap:7px;margin-top:6px;padding-left:46px;flex-wrap:nowrap;min-width:0;max-width:100%}
+.dots{display:inline-flex;gap:3px;flex:0 0 auto}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--line);display:inline-block}
 .dot.on{background:var(--brass)}
 .dot[data-l="차"].on{background:var(--brass)}
@@ -252,7 +253,14 @@ hr{border-color:var(--line)}
 .dot[data-l="재"].on{background:var(--up)}
 .dot[data-l="시"].on{background:var(--warn)}
 .dot[data-l="실"].on{background:var(--down)}
-.rmeta{font-size:11px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;max-width:100%}
+/* 요약 줄은 카드 폭 안에서 손가락으로 좌우 스크롤(넘칠 때 오른쪽이 흐려진다) */
+.rmeta{display:block;font-size:11px;color:var(--mute);white-space:nowrap;
+  flex:1 1 auto;min-width:0;max-width:100%;
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;scrollbar-width:none;-ms-overflow-style:none;
+  mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 20px),rgba(0,0,0,0) 100%);
+  -webkit-mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 20px),rgba(0,0,0,0) 100%)}
+.rmeta::-webkit-scrollbar{display:none;width:0;height:0}
 .bar-line{flex:1;height:3px;background:var(--line2);border-radius:3px;overflow:hidden;min-width:40px}
 .bar-line i{display:block;height:100%;border-radius:3px;opacity:.6}
 .hotmark{color:var(--brass);font-size:10px;font-weight:600;font-family:var(--sans)}
@@ -364,6 +372,9 @@ table.tbl th:first-child,table.tbl td:first-child{text-align:left;font-family:va
   .bar .brand{font-size:16.5px}
   .st-key-refresh{margin-top:-44px;padding-right:32px}
   .st-key-nav button{font-size:11.5px!important;padding:7px 0 8px!important}
+  /* 좁은 화면에서도 탭 줄은 한 줄로 유지(스트림릿이 세로로 쌓지 않게) */
+  .st-key-nav [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:0!important}
+  .st-key-nav [data-testid="stColumn"]{width:auto!important;flex:1 1 0!important;min-width:0!important}
   .sec-h{margin:16px 2px 8px}
   .idx .val{font-size:21px}
 }
