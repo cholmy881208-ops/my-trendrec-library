@@ -1901,7 +1901,7 @@ def render_detail(bundle, code, key_prefix="scr", from_list=False):
         st.warning("이 종목의 스캔 자료가 없습니다.")
         return
     live = (ss.get("live") or {}).get(code) or {}
-    price, pct = row.get("p"), row.get("pct")
+    price, pct = row.get("price"), row.get("pct")
     src = "스캔 기준"
     if live.get("price"):
         price, pct = live["price"], live.get("pct")
