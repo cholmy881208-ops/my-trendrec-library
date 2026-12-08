@@ -222,11 +222,20 @@ hr{border-color:var(--line)}
 .rowcard:hover{background:var(--card2)}
 .rowcard.pinned{border-color:var(--brass2);box-shadow:0 0 0 1px var(--brass2) inset}
 .rl{display:flex;align-items:center;gap:9px}
-.score{width:30px;height:30px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;
-  font-family:var(--mono);font-size:12.5px;font-weight:700;border:1.5px solid var(--line);
+.score{width:37px;height:30px;flex:0 0 auto;border-radius:9px;display:grid;place-items:center;
+  font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:-.04em;border:1.5px solid var(--line);
   color:var(--mute);background:transparent}
 .score.s5{border-color:var(--brass);color:var(--brass);background:var(--brassbg)}
 .score.s4{border-color:var(--brass2);color:var(--brass)}
+.score.s3{border-color:var(--line);color:var(--ink2)}
+.scbar{display:flex;align-items:center;gap:10px;margin:8px 0 0;padding:9px 11px;
+  border:1px dashed var(--line);border-radius:10px;background:var(--card2);flex-wrap:wrap}
+.scbar .tot{font-family:var(--mono);font-size:21px;font-weight:700;color:var(--brass);letter-spacing:-.03em}
+.scbar .cap{font-size:10px;color:var(--mute);margin-left:-6px}
+.scbar .items{display:flex;gap:9px;margin-left:auto}
+.scbar .sci{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:30px;
+  font-family:var(--mono);font-size:11.5px;color:var(--ink2)}
+.scbar .sci b{font-size:9.5px;color:var(--mute);font-weight:700;font-family:var(--sans)}
 .rid{min-width:0;flex:1}
 .rid b{font-size:14.5px;font-weight:700;letter-spacing:-.02em;display:block;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
@@ -234,7 +243,7 @@ hr{border-color:var(--line)}
 .rp{text-align:right;flex:0 0 auto}
 .rp b{display:block;font-family:var(--mono);font-size:14px;font-weight:600}
 .rp span{font-size:11.5px;font-weight:600;font-family:var(--mono)}
-.rr{display:flex;align-items:center;gap:7px;margin-top:6px;padding-left:39px;flex-wrap:wrap}
+.rr{display:flex;align-items:center;gap:7px;margin-top:6px;padding-left:46px;flex-wrap:wrap}
 .dots{display:inline-flex;gap:3px}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--line);display:inline-block}
 .dot.on{background:var(--brass)}
@@ -625,7 +634,8 @@ def load_bundle(path: str, mtime: float):
             "big": int(s.get("big") or 0), "glob": int(s.get("glob") or 0),
             "hot": int(s.get("hot") or 0),
             "rev": s.get("rev"), "op": s.get("op"), "turn": int(s.get("turn") or 0),
-            "sc": s.get("sc") or 0,
+            "sc": round(float(s.get("sc") or 0), 1),
+            "pts": s.get("pts") or [],
             "d0": int(dots[0]) if len(dots) > 0 else 0,
             "d1": int(dots[1]) if len(dots) > 1 else 0,
             "d2": int(dots[2]) if len(dots) > 2 else 0,
@@ -863,7 +873,7 @@ def apply_pending():
         ss["f_hot"] = bool(pf.get("hot"))
         ss["f_sec"] = list(pf.get("sec", []))
         ss["f_q"] = pf.get("q", "")
-        ss["f_min"] = int(pf.get("min", 0) or 0)
+        ss["f_min"] = float(pf.get("min", 0) or 0)
         ss["f_min_tval"] = int(pf.get("min_tval", 100) or 0)
         ss["f_min_mcap"] = int(pf.get("min_mcap", 4000) or 0)
         ss["f_sort"] = pf.get("sort") or "점수 순"
@@ -973,7 +983,7 @@ def apply_filters(df: pd.DataFrame, F: dict):
     q = (F.get("q") or "").strip()
     if q:
         m &= df["name"].str.contains(q, case=False, na=False) | df["code"].str.contains(q, na=False)
-    mn = int(F.get("min") or 0)
+    mn = float(F.get("min") or 0)
     if mn > 0:
         m &= df["sc"] >= mn
     mt = int(F.get("min_tval") or 0)
@@ -1008,7 +1018,7 @@ def filter_summary(F: dict):
     if F.get("e"):
         parts.append("실(" + "+".join({"rev": "매출", "op": "영업익", "turn": "흑전"}[k] for k in F["e"]) + ")")
     if F.get("min"):
-        parts.append("%d점↑" % int(F["min"]))
+        parts.append("%.1f점↑" % float(F["min"]))
     if F.get("min_tval"):
         parts.append("거래대금 %s↑" % f"{int(F['min_tval']):,}억")
     if F.get("min_mcap"):
@@ -1023,7 +1033,7 @@ def export_frame(df: pd.DataFrame):
     yn = {1: "O", 0: ""}
     out = pd.DataFrame({
         "종목명": df["name"], "코드": df["code"], "시장": df["market"], "업종": df["sector"],
-        "현재가": df["price"], "등락률(%)": df["pct"], "총점": df["sc"],
+        "현재가": df["price"], "등락률(%)": df["pct"], "총점": df["sc"].round(1),
         "차트": df["d0"].map(yn), "수급": df["d1"].map(yn), "재료": df["d2"].map(yn),
         "시황": df["d3"].map(yn), "실적": df["d4"].map(yn),
         "외국인5일(주)": df["fsum"], "기관5일(주)": df["osum"],
@@ -1217,11 +1227,12 @@ def row_html(r, live=None) -> str:
     if live and live.get("price"):
         price = f_int(live["price"])
         pct = live.get("pct")
-    sc = int(r.get("sc") or 0)
+    sc = round(float(r.get("sc") or 0), 1)
+    scls = " s5" if sc >= 5 else (" s4" if sc >= 4 else (" s3" if sc >= 3 else ""))
     meta = " · ".join(row_meta(r))
     return (
         f'<div class="rowcard{" pinned" if is_watch(code) else ""}">'
-        f'<div class="rl"><span class="score s{sc}">{sc}</span>'
+        f'<div class="rl"><span class="score{scls}">{sc:.1f}</span>'
         f'<div class="rid"><b>{esc(r.get("name"))}</b>'
         f'<em>{esc(r.get("sector"))} · {code}</em></div>'
         f'<div class="rp"><b>{price}</b><span class="{cx(pct)}">{f_pct(pct)}</span></div></div>'
@@ -1276,15 +1287,17 @@ def idx_card_html(bundle, sym, live, selected) -> str:
 
 
 def dist_html(df: pd.DataFrame) -> str:
-    dist = df["sc"].value_counts().reindex(range(0, 6), fill_value=0).sort_index()
+    band = df["sc"].apply(lambda v: 0 if pd.isna(v) else max(0, min(5, int(float(v)))))
+    dist = band.value_counts().reindex(range(0, 6), fill_value=0).sort_index()
     mx = max(int(dist.max()), 1)
     bars = ""
     for i, v in dist.items():
         hgt = max(3, round(int(v) / mx * 52))
         color = "var(--brass)" if i >= 4 else ("var(--brass2)" if i >= 3 else "var(--line)")
+        lab = f"{i}점대" if i < 5 else "5.0"
         bars += (f'<div class="dcol"><div class="dbar" style="height:{hgt}px;background:{color};'
                  f'opacity:{1 if i >= 3 else .55}"></div>'
-                 f'<div class="dlab">{i}점</div><div class="dval mono">{int(v):,}</div></div>')
+                 f'<div class="dlab">{lab}</div><div class="dval mono">{int(v):,}</div></div>')
     n3 = int(dist.loc[3:5].sum())
     return (f'<div class="card" style="padding:11px 13px"><div class="dist">{bars}</div>'
             f'<div class="dnote">3점 이상 <b>{n3:,}</b>종목 · 스크리너에서 조건을 좁혀 보세요</div></div>')
@@ -1450,6 +1463,17 @@ def page_market(bundle):
     # 점수 분포
     st.markdown(sec_h("차·수·재·시·실", "전 종목 점수 분포"), unsafe_allow_html=True)
     st.markdown(dist_html(df), unsafe_allow_html=True)
+    with st.expander("점수는 이렇게 매깁니다 (0.0~5.0)", expanded=False):
+        st.markdown(
+            "- **차·수·재·시·실** 항목마다 0.00~1.00 점수를 매기고, 다섯 개를 더해 소수점 첫째 자리까지 보여 줍니다. "
+            "같은 4개 조건이라도 돌파 강도·수급 규모·업종 탄력·실적 성장률에 따라 3.2, 3.8처럼 달라집니다.\n"
+            "- **조건을 채운 항목**은 기본 0.60점에 강도 가산점(최대 +0.40)을 더하고, **못 채운 항목**은 조건에 "
+            "얼마나 가까웠는지에 따라 0~0.30점입니다.\n"
+            "- **차트** — 강한 돌파·신고가·정배열을 겹쳐 채울수록, 돌파가 최근일수록, 전고점에 가까울수록, "
+            "200일선 위로 적당히 벌어질수록 높습니다.\n"
+            "- **수급** — 외국인과 기관이 함께 순매수하고, 5일 순매수량이 상장주식수의 0.5~1%를 넘을 때 높습니다.\n"
+            "- **재료** — 1조 이상 투자·수주와 해외 대기업 언급이 함께 있을 때 높습니다.\n"
+            "- **시황** — 업종 등락률과 상승 비율이 높을수록, **실적** — 매출·영업이익 증가율이 클수록 높습니다.")
 
     # 업종 시황
     sec = bundle["sectors"]
@@ -1496,7 +1520,7 @@ def sync_filters_from_widgets():
     F["hot"] = bool(ss.get("f_hot"))
     F["sec"] = list(ss.get("f_sec") or [])
     F["q"] = ss.get("f_q", "")
-    F["min"] = int(ss.get("f_min") or 0)
+    F["min"] = float(ss.get("f_min") or 0)
     F["min_tval"] = int(ss.get("f_min_tval") or 0)
     F["min_mcap"] = int(ss.get("f_min_mcap") or 0)
     F["sort"] = ss.get("f_sort") or "점수 순"
@@ -1562,8 +1586,8 @@ def filter_widgets(bundle):
         st.text_input("검색", key="f_q", placeholder="종목명·코드 검색 (전 종목)",
                       label_visibility="collapsed")
     with q2:
-        st.selectbox("최소 점수", [0, 1, 2, 3, 4, 5], key="f_min",
-                     format_func=lambda v: "점수 전체" if v == 0 else f"{v}점 이상",
+        st.selectbox("최소 점수", [0, 2, 2.5, 3, 3.5, 4, 4.5], key="f_min",
+                     format_func=lambda v: "점수 전체" if v == 0 else f"{v:.1f}점 이상",
                      label_visibility="collapsed")
     with q3:
         if st.button("초기화", key="btn_reset", width="stretch"):
@@ -1597,7 +1621,7 @@ def page_screener(bundle):
         ss["f_hot"] = bool(F0["hot"])
         ss["f_sec"] = list(F0["sec"])
         ss["f_q"] = F0["q"]
-        ss["f_min"] = int(F0["min"])
+        ss["f_min"] = float(F0["min"])
         ss["f_min_tval"] = int(F0.get("min_tval", 100) or 0)
         ss["f_min_mcap"] = int(F0.get("min_mcap", 4000) or 0)
         ss["f_sort"] = F0["sort"]
@@ -1909,7 +1933,14 @@ def render_detail(bundle, code, key_prefix="scr", from_list=False):
 
     with st.container(border=True, key=f"card_detail_{key_prefix}"):
         st.markdown('<div class="grab"></div>', unsafe_allow_html=True)
-        sc = int(row.get("sc") or 0)
+        sc = round(float(row.get("sc") or 0), 1)
+        pts = row.get("pts") or []
+        bar = ""
+        if isinstance(pts, list) and len(pts) == 5:
+            items = "".join(f'<span class="sci"><b>{ch}</b>{float(v):.2f}</span>'
+                            for ch, v in zip(DOT_CHARS, pts))
+            bar = (f'<div class="scbar"><span class="tot">{sc:.1f}</span>'
+                   f'<span class="cap">/ 5.0</span><span class="items">{items}</span></div>')
         st.markdown(
             f'<div class="sh-h"><div class="t"><h3>{esc(row.get("name"))}</h3>'
             f'<div class="sub">{esc(row.get("sector"))} · {code} · {src}</div></div>'
@@ -1917,7 +1948,8 @@ def render_detail(bundle, code, key_prefix="scr", from_list=False):
             f'<span class="{cx(pct)}">{f_pct(pct)}</span></div>'
             f'<div style="display:flex;align-items:center;gap:7px;margin-left:6px">'
             f'{dots_html(row, 4)}'
-            f'<span style="font-size:11.5px;color:{BRASS};font-weight:700">{sc}점</span></div></div>',
+            f'<span style="font-size:11.5px;color:{BRASS};font-weight:700">{sc:.1f}점</span></div></div>'
+            + bar,
             unsafe_allow_html=True)
 
         b1, b2, b3 = st.columns([1.1, 1, 0.7], gap="small")
@@ -2080,7 +2112,7 @@ def bk_card_html(bundle, row) -> str:
         f'{spark}'
         f'<div class="pv">{f_int(row.get("price"))}</div>'
         f'<div class="pc {cx(row.get("pct"))}">{f_pct(row.get("pct"))}'
-        f'<span style="float:right;color:{MUTE};font-weight:400">{int(row.get("sc") or 0)}/5</span></div>'
+        f'<span style="float:right;color:{MUTE};font-weight:400">{float(row.get("sc") or 0):.1f}/5</span></div>'
         f'<div class="mam">{ma_txt}</div>'
         f'<div class="bksum">{esc(bk_summary(row))}</div></div>'
     )

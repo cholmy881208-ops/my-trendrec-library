@@ -32,6 +32,8 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
+import scoring
+
 # ---------------------------------------------------------------- 상수
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.join(HERE, "data", "market_snapshot.json.gz")
@@ -263,6 +265,17 @@ def sector_hot_map(groups):
         up = ((g.get("riseCount") or 0) / tot * 100) if tot else 0
         hot[g.get("name")] = bool(rate >= 0.8 and up >= 60)
     return hot
+
+
+def sector_stat_map(groups):
+    """업종명 → (등락률, 상승 비율) — 시황 점수의 강도."""
+    stat = {}
+    for g in groups:
+        tot = (g.get("riseCount") or 0) + (g.get("fallCount") or 0) + (g.get("steadyCount") or 0)
+        rate = num(g.get("changeRate")) or 0
+        up = ((g.get("riseCount") or 0) / tot * 100) if tot else 0
+        stat[g.get("name")] = (rate, up)
+    return stat
 
 
 def sector_rows(groups):
@@ -549,8 +562,12 @@ def supply_flags(deal):
     return out
 
 
-def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0):
-    """한 종목의 차-수-재-시-실 계산."""
+def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0, sector_stat=None):
+    """한 종목의 차-수-재-시-실 계산.
+
+    조건 충족 여부(dots)는 예전 그대로 0/1이고, 점수(sc)는 항목별 강도를
+    반영한 0.0~5.0 소수점 첫째 자리 값이다(scoring.py).
+    """
     if not bars:
         return None
     bars = bars[-BARS_KEEP:]
@@ -581,6 +598,14 @@ def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0)
             1 if (bigs or globs) else 0,
             1 if hot else 0,
             1 if earn_ok else 0]
+    s_avg, s_up = sector_stat if sector_stat else (None, None)
+    pts = [scoring.chart_score(fl["c1"], fl["c2"], fl["c3"], fl["c1d"], fl["c2x"],
+                               closes[-1], ma20[-1], ma50[-1], ma150[-1], ma200[-1]),
+           scoring.supply_score(sup["fok"], sup["ook"], sup["fs"], sup["os"],
+                                sup["fsum"], sup["osum"], closes[-1], mcap),
+           scoring.material_score(bigs, globs),
+           scoring.sector_score(hot, s_avg, s_up),
+           scoring.earn_score(earn_r, earn_o, turn)]
     return {
         "c": code, "n": name, "mk": market, "s": sector,
         "p": px(closes[-1]), "pct": r2(pct), "tv": r2(closes[-1] * vols[-1] / 1e8),
@@ -595,7 +620,7 @@ def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0)
         "big": 1 if bigs else 0, "glob": 1 if globs else 0,
         "hot": 1 if hot else 0,
         "rev": earn_r, "op": earn_o, "turn": 1 if turn else 0,
-        "sc": sum(dots), "dots": dots,
+        "sc": scoring.total_score(*pts), "pts": pts, "dots": dots,
         "bigt": (bigs[0]["t"][:70] if bigs else ""),
         "globt": (globs[0]["t"][:70] if globs else ""),
     }
@@ -632,7 +657,8 @@ def scan_one(item, do_news=True, keep_bars=False):
                 res["news"] = None
     if res["bars"]:
         res["a"] = analyze(code, res["name"], res["bars"], res["deal"], res["fin"],
-                           news_full, item.get("sector") or "기타", item.get("hot"))
+                           news_full, item.get("sector") or "기타", item.get("hot"),
+                           item.get("m"), item.get("mcap") or 0, item.get("sec_stat"))
         res["ok"] = bool(res["a"])
     if not keep_bars or not res["bars"]:
         res["bars"] = None
@@ -644,6 +670,18 @@ def scan_one(item, do_news=True, keep_bars=False):
     if res["deal"]:
         res["deal"] = [{"d": x["d"], "f": x["f"], "o": x["o"]} for x in res["deal"][-5:]]
     return res
+
+
+def scores_from_row(r, sector_stat=None):
+    """scan 행에 저장된 지표만으로 항목별 점수를 다시 계산한다."""
+    a, u = sector_stat if sector_stat else (None, None)
+    return [scoring.chart_score(r.get("c1"), r.get("c2"), r.get("c3"), r.get("c1d"), r.get("c2x"),
+                                r.get("price"), r.get("ma20"), r.get("ma50"), r.get("ma150"), r.get("ma200")),
+            scoring.supply_score(r.get("fok"), r.get("ook"), r.get("fs"), r.get("os"),
+                                 r.get("fsum"), r.get("osum"), r.get("price"), r.get("mcap")),
+            scoring.material_score(r.get("big"), r.get("glob")),
+            scoring.sector_score(r.get("hot"), a, u),
+            scoring.earn_score(r.get("rev"), r.get("op"), r.get("turn"))]
 
 
 def snapshot_from_scan(rows, bars_map, deal_map, fin_map, news_map, idx_map, sectors,
@@ -714,6 +752,7 @@ def run_live(args):
         print("[industry] 새로 받지 못했습니다(%s) — 업종 없이 계속" % e, flush=True)
         groups, cmap = [], {}
     hot_map = sector_hot_map(groups)
+    stat_map = sector_stat_map(groups)
     secs = sector_rows(groups)
 
     # 2) 유니버스
@@ -729,6 +768,7 @@ def run_live(args):
     for u in uni:
         u["sector"] = cmap.get(u["c"], "기타")
         u["hot"] = hot_map.get(u["sector"], False)
+        u["sec_stat"] = stat_map.get(u["sector"])
 
     # 3) 차트용 일봉을 보관할 종목: 시총 상위 + 점수 상위(이전 스냅샷 기준) + 관심종목
     keep = set(watch) | {u["c"] for u in sorted(uni, key=lambda x: -(x.get("mcap") or 0))[:args.top_mcap]}
@@ -889,6 +929,7 @@ def run_from_db(args):
     board_js = c.execute("SELECT js FROM board ORDER BY ts DESC LIMIT 1").fetchone()
     groups = json.loads(board_js["js"]).get("groups") if board_js else []
     secs = sector_rows(groups)
+    stat_map = {x["n"]: (x["avg"], x["up"]) for x in secs}
 
     idx_map = {}
     for sym, label in (("KOSPI", "코스피"), ("KOSDAQ", "코스닥")):
@@ -919,6 +960,13 @@ def run_from_db(args):
             sp = json.loads(r.get("sp") or "[]")
         except Exception:
             sp = []
+        try:
+            pts = json.loads(r.get("pts") or "[]")
+        except Exception:
+            pts = []
+        if len(pts) != 5:
+            # 예전 DB — 저장된 지표로 항목 점수를 다시 계산한다
+            pts = scores_from_row(r, stat_map.get(r.get("sector") or "기타"))
         stocks.append({
             "c": r["code"], "n": r["name"], "mk": r.get("market"), "s": r.get("sector") or "기타",
             "p": r.get("price"), "pct": r.get("pct"), "tv": r.get("tval"), "mcap": r.get("mcap") or 0,
@@ -932,7 +980,7 @@ def run_from_db(args):
             "big": int(r.get("big") or 0), "glob": int(r.get("glob") or 0),
             "hot": int(r.get("hot") or 0),
             "rev": r.get("rev"), "op": r.get("op"), "turn": int(r.get("turn") or 0),
-            "sc": r.get("sc") or 0, "dots": dots,
+            "sc": scoring.total_score(*pts), "pts": pts, "dots": dots,
             "bigt": r.get("bigt") or "", "globt": r.get("globt") or "",
         })
 
@@ -999,7 +1047,7 @@ def main(argv=None):
     ap.add_argument("--watch", type=str, default=WATCH_DEFAULT, help="항상 일봉을 담을 관심종목")
     ap.add_argument("--top-mcap", type=int, default=TOP_MCAP_DEFAULT,
                     help="차트·백테스트용 일봉을 담을 시가총액 상위 종목 수")
-    ap.add_argument("--top-score", type=int, default=TOP_SCORE_DEFAULT,
+    ap.add_argument("--top-score", type=float, default=TOP_SCORE_DEFAULT,
                     help="이 점수 이상 종목의 일봉도 담기")
     ap.add_argument("--from-db", type=str, default="", help="네트워크 없이 SQLite에서 스냅샷 생성")
     args = ap.parse_args(argv)
