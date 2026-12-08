@@ -1111,11 +1111,28 @@ def index_chart(bundle, syms, period, compare=False):
                                              hovertemplate="%{y:,.2f}<extra>" + nm + "</extra>"))
     if compare:
         fig.add_hline(y=100, line_dash="dot", line_color="#b9aa8c", line_width=1)
-    return plot_layout(fig, height=300)
+    elif syms and (blk := bundle["indices"].get(syms[0])) and len(blk["df"]):
+        # 현재 지수 수평선 + 가격 라벨
+        lastv = float(blk["df"]["c"].iloc[-1])
+        col = shades.get(syms[0], BRASS)
+        fig.add_hline(y=lastv, line_dash="dot", line_color=col, line_width=1)
+        fig.add_annotation(x=1, xref="paper", y=lastv, yref="y", text=f" {lastv:,.0f} ",
+                           showarrow=False, xanchor="right", yanchor="bottom",
+                           bgcolor=col, bordercolor=col, borderpad=2,
+                           font=dict(color="#fdf8ec", size=10))
+    fig.update_yaxes(tickformat=",.2f" if compare else ",.0f")
+    fig.update_xaxes(tickformat="%y.%m", hoverformat="%Y.%m.%d")
+    plot_layout(fig, height=300)
+    fig.update_layout(margin=dict(l=4, r=44, t=24, b=4))
+    return fig
 
 
 def stock_chart(bdf: pd.DataFrame, period="6M"):
-    """일봉 대신 종가선 + 이동평균 — 미니앱 상세와 같은 모양."""
+    """종가선 + 이동평균 — 미니앱 상세와 같은 모양.
+
+    가격 축 눈금(천 단위 콤마), 현재가 수평선과 가격 라벨, 기간 최고·최저 라벨,
+    마우스·터치 호버 시 날짜별 가격과 이동평균선 값을 함께 보여 준다.
+    """
     if bdf is None or bdf.empty:
         return None
     p = {"3M": 63, "6M": 126, "1Y": 260}[period]
@@ -1130,7 +1147,7 @@ def stock_chart(bdf: pd.DataFrame, period="6M"):
     fig.add_trace(go.Scatter(x=d["d"], y=d["c"], mode="lines", name="종가",
                              line=dict(color=line_col, width=1.8),
                              fill="tozeroy", fillcolor="rgba(192,57,43,.06)" if up else "rgba(43,90,168,.06)",
-                             hovertemplate="%{y:,.0f}<extra>종가</extra>"), row=1, col=1)
+                             hovertemplate="%{y:,.0f}원"), row=1, col=1)
     for n, col, width in ((20, BRASS, 1.1), (50, TEAL, 1.05),
                           (150, MUTE, 1.0), (200, "#a5977c", 1.0)):
         ys = ma[n][n0:]
@@ -1138,21 +1155,52 @@ def stock_chart(bdf: pd.DataFrame, period="6M"):
             fig.add_trace(go.Scatter(x=d["d"], y=ys, mode="lines", name=f"{n}일선",
                                      line=dict(color=col, width=width,
                                                dash="dot" if n >= 150 else "solid"),
-                                     hovertemplate="%{y:,.0f}<extra>" + f"{n}일선" + "</extra>"),
+                                     hovertemplate="%{y:,.0f}원"),
                           row=1, col=1)
     vcol = [UP if c >= o else DOWN for o, c in zip(d["o"], d["c"])]
     fig.add_trace(go.Bar(x=d["d"], y=d["v"], name="거래량",
                          marker=dict(color=vcol, opacity=.28), showlegend=False,
-                         hovertemplate="%{y:,.0f}주<extra></extra>"), row=2, col=1)
-    fig.update_layout(xaxis_rangeslider_visible=False)
-    fig.update_yaxes(gridcolor="rgba(139,106,55,.10)", row=1, col=1, side="right")
-    fig.update_yaxes(gridcolor="rgba(139,106,55,.06)", row=2, col=1, side="right")
+                         hovertemplate="%{y:,.0f}주"), row=2, col=1)
+
+    # 기간 최고·최저 지점에 점과 라벨(선과 겹쳐도 읽히게 배경을 깐다)
+    cv = d["c"].to_numpy()
+    hi_i, lo_i = int(cv.argmax()), int(cv.argmin())
+    hi, lo = float(cv[hi_i]), float(cv[lo_i])
+    last = float(cv[-1])
+    half = len(cv) / 2
+    for idx, val, col, nm in ((hi_i, hi, BRASS, "최고"), (lo_i, lo, TEAL, "최저")):
+        fig.add_trace(go.Scatter(x=[d["d"].iloc[idx]], y=[val], mode="markers",
+                                 marker=dict(size=6, color=col, line=dict(width=0)),
+                                 showlegend=False, hoverinfo="skip"), row=1, col=1)
+        right = idx > half
+        fig.add_annotation(x=d["d"].iloc[idx], y=val, xref="x", yref="y",
+                           text=f"{nm} {val:,.0f}", showarrow=False, yanchor="middle",
+                           xanchor="right" if right else "left",
+                           xshift=-8 if right else 8,
+                           font=dict(size=9.5, color=col), bgcolor=CARD,
+                           bordercolor=col, borderwidth=.5, borderpad=2)
+
+    # 현재가 수평선 + 가격 라벨 (차트 안 오른쪽)
+    fig.add_hline(y=last, line=dict(color=line_col, width=1, dash="dot"), row=1, col=1)
+    fig.add_annotation(x=1, xref="paper", y=last, yref="y",
+                       text=f" {last:,.0f} ", showarrow=False,
+                       xanchor="right", yanchor="bottom", bgcolor=line_col,
+                       bordercolor=line_col, borderpad=2.5,
+                       font=dict(color="#fdf8ec", size=10.5))
+
     plot_layout(fig, height=380)
-    fig.update_layout(hovermode="x unified", margin=dict(l=4, r=4, t=22, b=4))
-    # 첫 값이 0에서 시작하지 않도록 축을 데이터에 맞춘다
-    lo = min([v for v in d["c"].tolist()] + [v for v in ma[150][n0:] if v] or [0])
-    hi = max([v for v in d["c"].tolist()] + [v for v in ma[150][n0:] if v] or [1])
-    fig.update_yaxes(range=[lo * 0.985, hi * 1.015], row=1, col=1)
+    fig.update_layout(hovermode="x unified", margin=dict(l=4, r=54, t=24, b=4), bargap=.35)
+    fig.update_xaxes(rangeslider_visible=False, hoverformat="%Y.%m.%d",
+                     showspikes=True, spikemode="across", spikesnap="cursor",
+                     spikethickness=1, spikecolor="rgba(139,106,55,.45)",
+                     spikedash="dot", tickformat="%y.%m", nticks=7)
+    fig.update_yaxes(tickformat=",.0f", row=1, col=1)
+    fig.update_yaxes(tickformat=".2s", row=2, col=1)
+    # 첫 값이 0에서 시작하지 않도록 축을 데이터에 맞춘다 (200일선까지 포함)
+    m200 = [v for v in ma[200][n0:] if v]
+    lo_r = min([lo] + m200)
+    hi_r = max([hi] + m200)
+    fig.update_yaxes(range=[lo_r * 0.985, hi_r * 1.02], row=1, col=1)
     return fig
 
 
