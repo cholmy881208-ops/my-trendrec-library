@@ -48,6 +48,8 @@ SNAPSHOT = os.environ.get("TRENDREC_SNAPSHOT") or os.path.join(DATA_DIR, "market
 USER_STATE = os.path.join(DATA_DIR, "user_state.json")
 KST = timezone(timedelta(hours=9))
 PIN_CODE = "445680"           # 큐리옥스바이오시스템즈 — 기본 관심종목
+# 추적관찰 기본 목록 — 모의계좌·사용자 관심 종목 (처음 한 번만 채워진다)
+WATCH_DEFAULT = ["445680", "028050", "011200", "263860", "181710", "006340"]
 PIN_NAME = "큐리옥스바이오시스템즈"
 REFRESH_MIN_GAP = 20          # 실시간 새로고침 최소 간격(초)
 
@@ -278,6 +280,18 @@ hr{border-color:var(--line)}
   padding:0!important;min-height:0!important;cursor:pointer;box-shadow:none!important;
   color:transparent!important}
 [class*="st-key-r_"]:hover .rowcard,[class*="st-key-r_"]:hover .bk{background:var(--card2)}
+/* 행 오른쪽 아래 ☆/★ — 추적관찰 담기·빼기 (카드 위에 겹쳐 둔다. 열로 나누면 좁은 화면에서 쌓인다) */
+[class*="st-key-rw_"]{position:relative!important;margin:0!important}
+[class*="st-key-wst_"]{position:absolute!important;right:3px!important;bottom:3px!important;
+  width:32px!important;height:32px!important;min-height:0!important;margin:0!important;
+  padding:0!important;z-index:6}
+[class*="st-key-wst_"] [data-testid="stButton"]{width:100%!important;height:100%!important;
+  min-height:0!important;margin:0!important;position:static!important}
+[class*="st-key-wst_"] button{width:100%!important;height:100%!important;min-height:0!important;
+  padding:0!important;margin:0!important;border-radius:8px!important;line-height:1!important;
+  font-size:15px!important;border:0!important;background:transparent!important;
+  color:var(--brass)!important;box-shadow:none!important}
+[class*="st-key-wst_"] button:hover{background:var(--brassbg)!important}
 .st-key-list{gap:0!important}
 .st-key-list [data-testid="stVerticalBlock"]{gap:0!important}
 
@@ -868,7 +882,7 @@ def init_state():
     ss = st.session_state
     u = load_user_state()
     ss.setdefault("nav", "시장")
-    ss.setdefault("watch", u.get("watch") or [PIN_CODE])
+    ss.setdefault("watch", u.get("watch") or list(WATCH_DEFAULT))
     ss.setdefault("notes", u.get("notes") or {})
     ss.setdefault("combos", u.get("combos") or [])
     ss.setdefault("memo", u.get("memo") or "")
@@ -891,7 +905,7 @@ def init_state():
 def default_filters():
     return {"c": [], "cm": "or", "s": [], "sm": "or", "mat": [], "hot": False,
             "sec": [], "e": [], "q": "", "min": 0, "min_tval": 100, "min_mcap": 4000,
-            "exh": False, "sort": "점수 순"}
+            "exh": False, "wl": False, "sort": "점수 순"}
 
 
 def apply_pending():
@@ -909,6 +923,7 @@ def apply_pending():
         ss["f_sm"] = "AND" if pf.get("sm") == "and" else "OR"
         ss["f_hot"] = bool(pf.get("hot"))
         ss["f_exh"] = bool(pf.get("exh"))
+        ss["f_wl"] = bool(pf.get("wl"))
         ss["f_sec"] = list(pf.get("sec", []))
         ss["f_q"] = pf.get("q", "")
         ss["f_min"] = float(pf.get("min", 0) or 0)
@@ -1024,12 +1039,17 @@ def apply_filters(df: pd.DataFrame, F: dict):
     mn = float(F.get("min") or 0)
     if mn > 0:
         m &= df["sc"] >= mn
-    mt = int(F.get("min_tval") or 0)
-    if mt > 0:
-        m &= df["tval"].fillna(0) >= mt
-    mm_cap = int(F.get("min_mcap") or 0)
-    if mm_cap > 0:
-        m &= (df["mcap"].fillna(0) / 1e8) >= mm_cap
+    # ★ 추적관찰만 보기 — 내가 담은 종목이 기준이므로 거래대금·시총 하한은 풀어 준다
+    watch_only = bool(F.get("wl"))
+    if watch_only:
+        m &= df["code"].isin(watch_codes())
+    else:
+        mt = int(F.get("min_tval") or 0)
+        if mt > 0:
+            m &= df["tval"].fillna(0) >= mt
+        mm_cap = int(F.get("min_mcap") or 0)
+        if mm_cap > 0:
+            m &= (df["mcap"].fillna(0) / 1e8) >= mm_cap
     if F.get("exh"):
         m &= df["bh_k"] != "hot"
     out = df[m].copy()
@@ -1043,6 +1063,7 @@ def apply_filters(df: pd.DataFrame, F: dict):
 
 def filter_summary(F: dict):
     parts = []
+    watch_only = bool(F.get("wl"))
     short_c = {"c1": "200일선 돌파", "c2": "신고가", "c3": "정배열"}
     if F.get("c"):
         parts.append("차(" + "+".join(short_c.get(k, k) for k in F["c"]) + ")")
@@ -1059,12 +1080,14 @@ def filter_summary(F: dict):
         parts.append("실(" + "+".join({"rev": "매출", "op": "영업익", "turn": "흑전"}[k] for k in F["e"]) + ")")
     if F.get("min"):
         parts.append("%.1f점↑" % float(F["min"]))
-    if F.get("min_tval"):
+    if F.get("min_tval") and not watch_only:
         parts.append("거래대금 %s↑" % f"{int(F['min_tval']):,}억")
-    if F.get("min_mcap"):
+    if F.get("min_mcap") and not watch_only:
         parts.append("시총 %s↑" % f"{int(F['min_mcap']):,}억")
     if F.get("exh"):
         parts.append("과열 제외")
+    if F.get("wl"):
+        parts.append("★ 추적관찰만")
     if F.get("q"):
         parts.append("'%s'" % F["q"])
     return " · ".join(parts) if parts else "조건 없음(전체)"
@@ -1311,6 +1334,28 @@ def is_watch(code: str) -> bool:
     return str(code) in [str(c) for c in st.session_state.get("watch", [])]
 
 
+def watch_codes() -> list[str]:
+    return [str(c) for c in (st.session_state.get("watch") or []) if c]
+
+
+def toggle_watch(code: str, name: str | None = None) -> bool:
+    """추적관찰 담기/빼기 — user_state.json 에 저장한다. 담았으면 True."""
+    ss = st.session_state
+    code = str(code)
+    w = watch_codes()
+    if code in w:
+        w.remove(code)
+        on = False
+    else:
+        w.append(code)
+        on = True
+    ss["watch"] = w
+    save_user_state()
+    nm = name or code
+    flash(f"{nm} — {'★ 추적관찰에 담았습니다' if on else '추적관찰에서 뺐습니다'}")
+    return on
+
+
 def bh_badge(row, wait: bool = False) -> str:
     """부자회사원 타점 배지 — 돌파 / 눌림 / 이격주의 (대기는 wait=True 일 때만)."""
     k = row.get("bh_k") or "na"
@@ -1338,7 +1383,8 @@ def row_html(r, live=None) -> str:
         f'<div class="rid"><b>{esc(r.get("name"))}</b>'
         f'<em>{esc(r.get("sector"))} · {code}</em></div>'
         f'<div class="rp"><b>{price}</b><span class="{cx(pct)}">{f_pct(pct)}</span></div></div>'
-        f'<div class="rr">{bh_badge(r)}{dots_html(r)}<span class="rmeta">{esc(meta)}</span></div>'
+        f'<div class="rr" style="padding-right:26px">{bh_badge(r)}{dots_html(r)}'
+        f'<span class="rmeta">{esc(meta)}</span></div>'
         f'</div>'
     )
 
@@ -1621,6 +1667,7 @@ def sync_filters_from_widgets():
     F["sm"] = "and" if ss.get("f_sm") == "AND" else "or"
     F["hot"] = bool(ss.get("f_hot"))
     F["exh"] = bool(ss.get("f_exh"))
+    F["wl"] = bool(ss.get("f_wl"))
     F["sec"] = list(ss.get("f_sec") or [])
     F["q"] = ss.get("f_q", "")
     F["min"] = float(ss.get("f_min") or 0)
@@ -1725,6 +1772,7 @@ def page_screener(bundle):
         ss["f_sm"] = "AND" if F0["sm"] == "and" else "OR"
         ss["f_hot"] = bool(F0["hot"])
         ss["f_exh"] = bool(F0.get("exh"))
+        ss["f_wl"] = bool(F0.get("wl"))
         ss["f_sec"] = list(F0["sec"])
         ss["f_q"] = F0["q"]
         ss["f_min"] = float(F0["min"])
@@ -1734,6 +1782,15 @@ def page_screener(bundle):
 
     ss.setdefault("f_cm", "AND" if F0["cm"] == "and" else "OR")
     ss.setdefault("f_sm", "AND" if F0["sm"] == "and" else "OR")
+
+    # ★ 추적관찰만 보기 — 조건을 펼치지 않아도 늘 보이는 자리에 둔다
+    wl1, wl2 = st.columns([1.5, 1.5], gap="small", vertical_alignment="center")
+    with wl1:
+        st.toggle(f"★ 추적관찰만 보기 ({len(watch_codes())})", key="f_wl",
+                  help="내가 담은 종목만 봅니다. 거래대금·시총 하한은 풀립니다")
+    with wl2:
+        st.markdown(f'<div class="fnote" style="margin:0">{len(watch_codes())}종목 담는 중</div>',
+                    unsafe_allow_html=True)
 
     with st.expander("조건 고르기 — 차 · 수 · 재 · 시 · 실", expanded=False):
         filter_widgets(bundle)
@@ -1783,10 +1840,14 @@ def page_screener(bundle):
     with st.container(key="list"):
         for _, r in show.iterrows():
             code = str(r["code"])
-            if clickable(f"scr_{code}", row_html(r, live.get(code)), label="›"):
-                ss["detail_code"] = code
-                ss["detail_dismissed"] = False
-                st.rerun()
+            with st.container(key=f"rw_{code}"):
+                if clickable(f"scr_{code}", row_html(r, live.get(code)), label="›"):
+                    ss["detail_code"] = code
+                    ss["detail_dismissed"] = False
+                    st.rerun()
+                if st.button("★" if is_watch(code) else "☆", key=f"wst_{code}"):
+                    toggle_watch(code, r.get("name"))
+                    st.rerun()
 
     if len(show) < len(res):
         if st.button(f"더 보기 ({len(show):,} / {len(res):,})", key="btn_more", width="stretch"):
@@ -1854,7 +1915,7 @@ def render_combos(bundle, res, F):
             st.rerun()
     with c2:
         if combos:
-            st.caption(f"기록 {len(combos)}개 · 최근 30개 보관 · 관심종목·노트와 함께 저장됩니다.")
+            st.caption(f"기록 {len(combos)}개 · 최근 30개 보관 · 추적관찰·노트와 함께 저장됩니다.")
 
     if not combos:
         st.markdown('<div class="empty">아직 기록한 조합이 없습니다.<br>'
@@ -2061,13 +2122,9 @@ def render_detail(bundle, code, key_prefix="scr", from_list=False):
         b1, b2, b3 = st.columns([1.1, 1, 0.7], gap="small")
         with b1:
             in_watch = is_watch(code)
-            if st.button("★ 관심" if in_watch else "☆ 관심 추가", key=f"{key_prefix}_watch_{code}",
-                         width="stretch"):
-                if in_watch:
-                    ss["watch"] = [c for c in ss["watch"] if str(c) != code]
-                else:
-                    ss["watch"] = list(ss.get("watch") or []) + [code]
-                save_user_state()
+            if st.button("★ 추적관찰 중" if in_watch else "☆ 추적관찰 추가",
+                         key=f"{key_prefix}_watch_{code}", width="stretch"):
+                toggle_watch(code, row.get("name"))
                 st.rerun()
         with b2:
             if st.button("크게 보기", key=f"{key_prefix}_book_{code}", width="stretch"):
@@ -2276,7 +2333,7 @@ def page_book(bundle):
         render_detail(bundle, code, key_prefix="bk")
         st.markdown('<div style="height:6px"></div>', unsafe_allow_html=True)
 
-    st.markdown(sec_h("내 서재", f"관심 {len(watch)}종목 · 누르면 상세가 열립니다"),
+    st.markdown(sec_h("내 서재", f"★ 추적관찰 {len(watch)}종목 · 누르면 상세가 열립니다"),
                 unsafe_allow_html=True)
     if watch:
         with st.container(key="bookgrid"):
@@ -2289,8 +2346,8 @@ def page_book(bundle):
                     ss["book_open"] = True
                     st.rerun()
     else:
-        st.markdown('<div class="empty">관심 종목이 없습니다. 종목을 열어 「☆ 관심 추가」를 '
-                    '눌러 보세요.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="empty">추적관찰 종목이 없습니다. 스크리너 목록의 ☆나 종목 상세의 '
+                    '「☆ 추적관찰 추가」를 눌러 보세요.</div>', unsafe_allow_html=True)
 
     with st.form("add_watch", border=False):
         a1, a2 = st.columns([2, 1], gap="small")
@@ -2298,7 +2355,7 @@ def page_book(bundle):
             q = st.text_input("종목 추가", placeholder="종목명 또는 6자리 코드",
                               label_visibility="collapsed", key="add_q")
         with a2:
-            submitted = st.form_submit_button("관심종목 추가", width="stretch")
+            submitted = st.form_submit_button("추적관찰 추가", width="stretch")
     if submitted and (q or "").strip():
         code = resolve_code(df, q.strip())
         if code and code not in watch:
@@ -2307,7 +2364,7 @@ def page_book(bundle):
             ss["book_open"] = True
             ss["_clear_add"] = True
             save_user_state()
-            flash(f"{names.get(code, code)} — 관심종목에 담았습니다.")
+            flash(f"{names.get(code, code)} — 추적관찰에 담았습니다.")
             st.rerun()
         elif code:
             flash("이미 담겨 있는 종목입니다.", "info")
@@ -2431,13 +2488,13 @@ def page_export(bundle):
         f'<div class="sumline">지금 조건 · <b>{esc(filter_summary(F))}</b> · '
         f'<b>{len(res):,}</b>종목</div>', unsafe_allow_html=True)
 
-    scope = st.segmented_control("내보낼 범위", ["현재 조건", "전체 종목", "관심종목"],
+    scope = st.segmented_control("내보낼 범위", ["현재 조건", "전체 종목", "추적관찰"],
                                  default="현재 조건", key="exp_scope",
                                  label_visibility="collapsed")
     if scope == "전체 종목":
         target = df.copy().reset_index(drop=True)
-    elif scope == "관심종목":
-        watch = [str(c) for c in (ss.get("watch") or [])]
+    elif scope == "추적관찰":
+        watch = watch_codes()
         target = df[df["code"].isin(watch)].copy().reset_index(drop=True)
     else:
         target = res
@@ -2482,7 +2539,7 @@ def page_export(bundle):
             "- **수동** — 저장소를 받은 뒤 `python scanner.py`를 실행하고 바뀐 `data/`를 커밋하세요.\n"
             "- **기존 DB가 있을 때** — `python scanner.py --from-db <경로>/trendrec.sqlite3`로 "
             "네트워크 없이 스냅샷을 만들 수 있습니다.\n"
-            "- 앱 안의 **↻ 실시간 갱신**은 지수·관심종목·상위 종목의 현재가만 당겨옵니다.")
+            "- 앱 안의 **↻ 실시간 갱신**은 지수·추적관찰·상위 종목의 현재가만 당겨옵니다.")
 
 
 # ================================================================ 실행
