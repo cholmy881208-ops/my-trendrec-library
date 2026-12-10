@@ -205,6 +205,61 @@ def earn_score(rev=None, op=None, turn=False):
     return _with_bonus(bonus)
 
 
+# ---------------------------------------------------------------- 부자회사원 타점
+# 유튜브 ‘부자회사원’의 직장인 종가매매 추세추종 규칙을 스크리너에 얹은 것.
+#   · 20일선에서 너무 멀리 뜬 종목은 추격매수하지 않는다(+25% 이상 = 이격주의)
+#   · 20일선 위에서 돌파(200일선 돌파·신고가 근접)했거나, 20일선으로 눌림을 준 자리에서 산다
+#   · 손절은 매수가 -7% 또는 20일선 종가 이탈, 익절은 상한 없이 10·20일선 추세를 따라간다
+HOT_DISP = 25.0      # 20일선 이격 과열 기준(%)
+PULL_MAX = 15.0      # 눌림으로 보는 20일선 이격 상한(%)
+STOP_PCT = 7.0       # 손절 — 매수가 대비 -7%
+HALF_PCT = 15.0      # +15%에서 절반 익절(나머지 본절 전환)
+
+
+def disp20(price, ma20):
+    """20일선 이격도(%) = (현재가 - 20일선) / 20일선 × 100."""
+    p, m = _f(price), _f(ma20)
+    if p <= 0 or m <= 0:
+        return None
+    return round((p / m - 1.0) * 100.0, 1)
+
+
+def bh_point(price, ma20, c1=False, c2=False, c3=False):
+    """부자회사원 타점 — 이격주의 / 돌파 / 눌림 / 대기.
+
+    이격주의 : 20일선 +25% 이상            → 과열, 추격매수 금지
+    돌파     : 20일선 위 0~25% + 200일선 돌파(c1) 또는 신고가 근접(c2)
+    눌림     : 20일선 위 0~15% + 정배열(c3) 또는 20일선 3% 이내(숨 고르기)
+    대기     : 그 밖(20일선 아래·추세 미형성)
+
+    돌려주는 값: {"k": 키, "t": 화면 표시, "d": 20일선 이격도(%)}
+    """
+    d = disp20(price, ma20)
+    if d is None:
+        return {"k": "na", "t": "—", "d": None}
+    if d >= HOT_DISP:
+        return {"k": "hot", "t": "이격주의", "d": d}
+    if d < 0:
+        return {"k": "wait", "t": "대기", "d": d}
+    if c1 or c2:
+        return {"k": "break", "t": "돌파", "d": d}
+    if d <= PULL_MAX and (c3 or d <= 3):
+        return {"k": "pull", "t": "눌림", "d": d}
+    return {"k": "wait", "t": "대기", "d": d}
+
+
+def trade_plan(price, ma20=None, entry=None):
+    """현재가·매수가 기준 손절·익절 값 — 화면과 모의계좌가 같이 쓴다."""
+    p = _f(price)
+    e = _f(entry) if entry is not None else p
+    m = _f(ma20)
+    return {
+        "stop7": int(round(e * (1 - STOP_PCT / 100.0))) if e > 0 else None,
+        "ma20": int(round(m)) if m > 0 else None,
+        "half": int(round(e * (1 + HALF_PCT / 100.0))) if e > 0 else None,
+    }
+
+
 # ---------------------------------------------------------------- 총점
 def total_score(*items):
     """항목 점수들을 더해 0.0~5.0(소수점 첫째 자리)으로."""
