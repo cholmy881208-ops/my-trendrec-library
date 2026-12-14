@@ -626,6 +626,52 @@ def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0,
     }
 
 
+# ---------------------------------------------------------------- RS(상대강도)
+# 전 종목의 최근 3·6·9·12개월 수익률을 가중 합산(3개월 40% · 나머지 각 20%)한 뒤
+# 전 종목 안에서 백분위 순위(1~99, 상위 1%가 99)를 매긴다. IBD/오닐 방식의 RS 평점.
+RS_WEIGHTS = ((63, 0.40), (126, 0.20), (189, 0.20), (252, 0.20))
+RS_MIN_CLOSES = 64      # 3개월(63거래일) 수익률을 내려면 종가 64개 필요
+RS_BADGE = 80           # 화면·필터에서 강조하는 RS 기준
+
+
+def rs_weighted_return(closes):
+    n = len(closes or [])
+    if n < RS_MIN_CLOSES or not closes[-1] or closes[-1] <= 0:
+        return None
+    last = closes[-1]
+    acc = wsum = 0.0
+    for days, w in RS_WEIGHTS:
+        if n > days:
+            base = closes[-1 - days]
+            if base and base > 0:
+                acc += w * (last / base - 1.0)
+                wsum += w
+    return (acc / wsum) if wsum > 0 else None
+
+
+def rs_rank(scores):
+    items = [(c, s) for c, s in (scores or {}).items() if s is not None]
+    n = len(items)
+    if not n:
+        return {}
+    items.sort(key=lambda x: (x[1], x[0]))
+    return {c: max(1, min(99, int(round(99.0 * (i + 1) / n))))
+            for i, (c, _) in enumerate(items)}
+
+
+def compute_rs(conn, keep=320):
+    """DB 일봉만으로 전 종목 RS 를 계산한다 → {code: 1~99}."""
+    series = {}
+    for code, _d, c in conn.execute("SELECT code, d, c FROM bars ORDER BY code, d"):
+        series.setdefault(code, []).append(c)
+    scores = {}
+    for code, closes in series.items():
+        r = rs_weighted_return(closes[-keep:])
+        if r is not None:
+            scores[code] = r
+    return rs_rank(scores)
+
+
 # ---------------------------------------------------------------- 스캔
 def scan_one(item, do_news=True, keep_bars=False):
     code = item["c"]
@@ -950,6 +996,21 @@ def run_from_db(args):
     all_codes = {r["code"] for r in c.execute("SELECT code FROM scan")}
     keep &= all_codes
 
+    # RS(상대강도) — full_scan.py 가 scan.rs 에 계산해 두었다면 그걸 쓰고, 없으면 DB 일봉으로 계산
+    rs_map = {}
+    try:
+        rs_cols = {x[1] for x in c.execute("PRAGMA table_info(scan)")}
+    except Exception:
+        rs_cols = set()
+    if "rs" in rs_cols:
+        rs_map = {r[0]: r[1] for r in c.execute("SELECT code, rs FROM scan") if r[1] is not None}
+    if not rs_map:
+        try:
+            rs_map = compute_rs(c)
+        except Exception as e:  # noqa: BLE001
+            print("[warn] RS 계산 실패: %s" % e)
+            rs_map = {}
+
     stocks = []
     for r in scan_rows:
         try:
@@ -981,6 +1042,7 @@ def run_from_db(args):
             "hot": int(r.get("hot") or 0),
             "rev": r.get("rev"), "op": r.get("op"), "turn": int(r.get("turn") or 0),
             "sc": scoring.total_score(*pts), "pts": pts, "dots": dots,
+            "rs": rs_map.get(r["code"]),
             "bigt": r.get("bigt") or "", "globt": r.get("globt") or "",
         })
 

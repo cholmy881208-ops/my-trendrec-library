@@ -52,6 +52,7 @@ PIN_CODE = "445680"           # 큐리옥스바이오시스템즈 — 기본 관
 WATCH_DEFAULT = ["445680", "028050", "011200", "263860", "181710", "006340"]
 PIN_NAME = "큐리옥스바이오시스템즈"
 REFRESH_MIN_GAP = 20          # 실시간 새로고침 최소 간격(초)
+RS_FILTER = 80                # RS(상대강도) 필터 기준 — 80 이상이면 최근 3~12개월 수익률 상위 20%
 
 # 색 — 미니앱(종이·금색) 팔레트
 PAPER = "#f4eee0"
@@ -102,6 +103,7 @@ SORTS = {
     "시총 순": (["mcap", "sc"], [False, False]),
     "신고가 근접": (["c2x", "sc"], [False, False]),
     "외국인 순매수": (["fsum", "sc"], [False, False]),
+    "RS 순": (["rs", "sc"], [False, False]),
     "이름 순": (["name"], [True]),
 }
 
@@ -249,6 +251,9 @@ hr{border-color:var(--line)}
 .rp b{display:block;font-family:var(--mono);font-size:14px;font-weight:600}
 .rp span{font-size:11.5px;font-weight:600;font-family:var(--mono)}
 .rr{display:flex;align-items:center;gap:7px;margin-top:6px;padding-left:46px;flex-wrap:nowrap;min-width:0;max-width:100%}
+/* RS 배지가 있는 줄은 둘째 줄도 배지 열에 맞춰 민다 */
+.rowcard.rsx .rr{padding-left:85px}
+@media(max-width:360px){.rowcard.rsx .rr{padding-left:75px}}
 .dots{display:inline-flex;gap:3px;flex:0 0 auto}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--line);display:inline-block}
 .dot.on{background:var(--brass)}
@@ -336,6 +341,21 @@ hr{border-color:var(--line)}
 .bh-pull{color:var(--brass);border-color:var(--brass2);background:var(--brassbg)}
 .bh-hot{color:var(--warn);border-color:var(--warn);background:var(--warnbg)}
 .bh-wait{color:var(--mute);border-color:var(--line);background:transparent}
+
+/* ---------- RS(상대강도) 배지 ---------- */
+.rsb{width:30px;height:30px;flex:0 0 auto;border-radius:9px;line-height:1;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border:1.5px solid var(--line);color:var(--mute);background:transparent;font-family:var(--sans)}
+.rsb i{font-style:normal;font-size:6.5px;font-weight:700;letter-spacing:.06em;opacity:.88}
+.rsb b{font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:-.04em;margin-top:1px}
+.rsb.hi{border-color:var(--teal);color:var(--teal);background:var(--tealbg)}
+.rss{font-family:var(--mono);font-size:9.5px;font-weight:700;color:var(--mute)}
+.rss.hi{color:var(--teal)}
+.rsline{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0 2px;padding:7px 9px;
+  border:1px dashed var(--line);border-radius:9px;background:var(--card2);
+  font-size:11.5px;color:var(--ink2);font-family:var(--sans)}
+.rsline b{font-family:var(--mono);font-size:14px;color:var(--teal);letter-spacing:-.03em}
+.rsline span{font-size:10.5px;color:var(--mute)}
 .bhrules{margin-top:12px;border:1px solid var(--line2);border-left:3px solid var(--brass);border-radius:10px;
   background:var(--card2);padding:10px 12px 11px;display:grid;gap:6px}
 .bhrules .hd{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
@@ -683,6 +703,7 @@ def load_bundle(path: str, mtime: float):
             "rev": s.get("rev"), "op": s.get("op"), "turn": int(s.get("turn") or 0),
             "sc": round(float(s.get("sc") or 0), 1),
             "pts": s.get("pts") or [],
+            "rs": s.get("rs"),
             "d0": int(dots[0]) if len(dots) > 0 else 0,
             "d1": int(dots[1]) if len(dots) > 1 else 0,
             "d2": int(dots[2]) if len(dots) > 2 else 0,
@@ -698,7 +719,7 @@ def load_bundle(path: str, mtime: float):
     if df.empty:
         return {"error": "스냅샷에 종목이 없습니다."}
     for col in ("price", "pct", "tval", "mcap", "ma20", "ma50", "ma150", "ma200",
-                "c2x", "fsum", "osum", "rev", "op", "sc", "c1d", "disp"):
+                "c2x", "fsum", "osum", "rev", "op", "sc", "c1d", "disp", "rs"):
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df.sort_values(["sc", "pct"], ascending=[False, False]).reset_index(drop=True)
 
@@ -905,7 +926,7 @@ def init_state():
 def default_filters():
     return {"c": [], "cm": "or", "s": [], "sm": "or", "mat": [], "hot": False,
             "sec": [], "e": [], "q": "", "min": 0, "min_tval": 100, "min_mcap": 4000,
-            "exh": False, "wl": False, "sort": "점수 순"}
+            "exh": False, "wl": False, "rs_min": 0, "sort": "점수 순"}
 
 
 def apply_pending():
@@ -923,6 +944,7 @@ def apply_pending():
         ss["f_sm"] = "AND" if pf.get("sm") == "and" else "OR"
         ss["f_hot"] = bool(pf.get("hot"))
         ss["f_exh"] = bool(pf.get("exh"))
+        ss["f_rs"] = bool(pf.get("rs_min"))
         ss["f_wl"] = bool(pf.get("wl"))
         ss["f_sec"] = list(pf.get("sec", []))
         ss["f_q"] = pf.get("q", "")
@@ -1052,6 +1074,9 @@ def apply_filters(df: pd.DataFrame, F: dict):
             m &= (df["mcap"].fillna(0) / 1e8) >= mm_cap
     if F.get("exh"):
         m &= df["bh_k"] != "hot"
+    rs_min = int(F.get("rs_min") or 0)
+    if rs_min > 0 and "rs" in df.columns and df["rs"].notna().any():
+        m &= df["rs"].fillna(0) >= rs_min
     out = df[m].copy()
     key, asc = SORTS.get(F.get("sort") or "점수 순", SORTS["점수 순"])
     cols = [k for k in key if k in out.columns]
@@ -1086,6 +1111,8 @@ def filter_summary(F: dict):
         parts.append("시총 %s↑" % f"{int(F['min_mcap']):,}억")
     if F.get("exh"):
         parts.append("과열 제외")
+    if F.get("rs_min"):
+        parts.append("RS %d↑" % int(F["rs_min"]))
     if F.get("wl"):
         parts.append("★ 추적관찰만")
     if F.get("q"):
@@ -1099,6 +1126,7 @@ def export_frame(df: pd.DataFrame):
     out = pd.DataFrame({
         "종목명": df["name"], "코드": df["code"], "시장": df["market"], "업종": df["sector"],
         "현재가": df["price"], "등락률(%)": df["pct"], "총점": df["sc"].round(1),
+        "RS": df["rs"] if "rs" in df.columns else "",
         "차트": df["d0"].map(yn), "수급": df["d1"].map(yn), "재료": df["d2"].map(yn),
         "시황": df["d3"].map(yn), "실적": df["d4"].map(yn),
         "외국인5일(주)": df["fsum"], "기관5일(주)": df["osum"],
@@ -1367,6 +1395,27 @@ def bh_badge(row, wait: bool = False) -> str:
     return f'<span class="bh bh-{k}">{esc(t)}{dtxt}</span>'
 
 
+def rs_badge(row, wait: bool = False) -> str:
+    """RS(상대강도) 1~99 배지 — 80 이상이면 청록으로 강조. 자료가 없으면 그리지 않는다."""
+    v = row.get("rs")
+    if v is None or pd.isna(v):
+        return ""
+    v = int(round(float(v)))
+    top = max(1, 100 - v)
+    tip = f"RS(상대강도) {v} — 전체 종목 중 최근 3~12개월 수익률 상위 {top}%"
+    return (f'<span class="rsb{" hi" if v >= 80 else ""}" title="{esc(tip)}">'
+            f'<i>RS</i><b>{v}</b></span>')
+
+
+def rs_text(row) -> str:
+    """차트북 카드용 짧은 RS 글자 — RS 94."""
+    v = row.get("rs")
+    if v is None or pd.isna(v):
+        return ""
+    v = int(round(float(v)))
+    return f'<span class="rss{" hi" if v >= 80 else ""}">RS {v}</span> '
+
+
 def row_html(r, live=None) -> str:
     code = str(r["code"])
     price = f_int(r.get("price"))
@@ -1378,8 +1427,9 @@ def row_html(r, live=None) -> str:
     scls = " s5" if sc >= 5 else (" s4" if sc >= 4 else (" s3" if sc >= 3 else ""))
     meta = " · ".join(row_meta(r))
     return (
-        f'<div class="rowcard{" pinned" if is_watch(code) else ""}">'
+        f'<div class="rowcard{" pinned" if is_watch(code) else ""}{" rsx" if rs_badge(r) else ""}">'
         f'<div class="rl"><span class="score{scls}">{sc:.1f}</span>'
+        f'{rs_badge(r)}'
         f'<div class="rid"><b>{esc(r.get("name"))}</b>'
         f'<em>{esc(r.get("sector"))} · {code}</em></div>'
         f'<div class="rp"><b>{price}</b><span class="{cx(pct)}">{f_pct(pct)}</span></div></div>'
@@ -1667,6 +1717,7 @@ def sync_filters_from_widgets():
     F["sm"] = "and" if ss.get("f_sm") == "AND" else "or"
     F["hot"] = bool(ss.get("f_hot"))
     F["exh"] = bool(ss.get("f_exh"))
+    F["rs_min"] = RS_FILTER if ss.get("f_rs") else 0
     F["wl"] = bool(ss.get("f_wl"))
     F["sec"] = list(ss.get("f_sec") or [])
     F["q"] = ss.get("f_q", "")
@@ -1731,8 +1782,13 @@ def filter_widgets(bundle):
             st.markdown('<div class="fnote">분기 매출·영업이익 YoY, 흑자전환</div>',
                         unsafe_allow_html=True)
 
-    st.toggle("과열(20일선 +25%↑) 제외", key="f_exh",
-              help="부자회사원 기준 — 20일선에서 25% 넘게 뜬 종목은 추격매수하지 않습니다")
+    e1, e2 = st.columns(2, gap="small")
+    with e1:
+        st.toggle("과열(20일선 +25%↑) 제외", key="f_exh",
+                  help="부자회사원 기준 — 20일선에서 25% 넘게 뜬 종목은 추격매수하지 않습니다")
+    with e2:
+        st.toggle("RS 80 이상만 보기", key="f_rs",
+                  help="RS(상대강도) 80 이상 = 전체 종목 중 최근 3~12개월 수익률 상위 20%")
     q1, q2, q3 = st.columns([1.6, 1.1, 0.7], gap="small")
     with q1:
         st.text_input("검색", key="f_q", placeholder="종목명·코드 검색 (전 종목)",
@@ -1772,6 +1828,7 @@ def page_screener(bundle):
         ss["f_sm"] = "AND" if F0["sm"] == "and" else "OR"
         ss["f_hot"] = bool(F0["hot"])
         ss["f_exh"] = bool(F0.get("exh"))
+        ss["f_rs"] = bool(F0.get("rs_min"))
         ss["f_wl"] = bool(F0.get("wl"))
         ss["f_sec"] = list(F0["sec"])
         ss["f_q"] = F0["q"]
@@ -2153,6 +2210,16 @@ def render_detail(bundle, code, key_prefix="scr", from_list=False):
         else:
             st.caption("일봉 자료를 받지 못했습니다. 잠시 뒤 ‘↻ 실시간 갱신’을 눌러 보세요.")
 
+        # RS(상대강도) — 차트 아래 한 줄
+        rsv = row.get("rs")
+        if rsv is not None and not pd.isna(rsv):
+            rsv = int(round(float(rsv)))
+            top = max(1, 100 - rsv)
+            st.markdown(
+                f'<div class="rsline"><b>RS {rsv}</b><span>상대강도 · 전체 '
+                f'{len(bundle["stocks"]):,}종목 중 최근 3~12개월 수익률 상위 {top}%</span></div>',
+                unsafe_allow_html=True)
+
         # 부자회사원 매매 기준 — 차트 아래 안내
         p_now = price if price else row.get("price")
         ma20 = row.get("ma20")
@@ -2316,7 +2383,7 @@ def bk_card_html(bundle, row) -> str:
         f'<div class="pc {cx(row.get("pct"))}">{f_pct(row.get("pct"))}'
         f'<span style="float:right;color:{MUTE};font-weight:400">{float(row.get("sc") or 0):.1f}/5</span></div>'
         f'<div class="mam">{ma_txt}</div>'
-        f'<div class="bksum">{bh_badge(row)} {esc(bk_summary(row))}</div></div>'
+        f'<div class="bksum">{rs_text(row)} {bh_badge(row)} {esc(bk_summary(row))}</div></div>'
     )
 
 
