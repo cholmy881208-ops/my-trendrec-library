@@ -1395,7 +1395,7 @@ def bh_badge(row, wait: bool = False) -> str:
     return f'<span class="bh bh-{k}">{esc(t)}{dtxt}</span>'
 
 
-def rs_badge(row, wait: bool = False) -> str:
+def rs_badge(row) -> str:
     """RS(상대강도) 1~99 배지 — 80 이상이면 청록으로 강조. 자료가 없으면 그리지 않는다."""
     v = row.get("rs")
     if v is None or pd.isna(v):
@@ -1426,10 +1426,11 @@ def row_html(r, live=None) -> str:
     sc = round(float(r.get("sc") or 0), 1)
     scls = " s5" if sc >= 5 else (" s4" if sc >= 4 else (" s3" if sc >= 3 else ""))
     meta = " · ".join(row_meta(r))
+    rbadge = rs_badge(r)
     return (
-        f'<div class="rowcard{" pinned" if is_watch(code) else ""}{" rsx" if rs_badge(r) else ""}">'
+        f'<div class="rowcard{" pinned" if is_watch(code) else ""}{" rsx" if rbadge else ""}">'
         f'<div class="rl"><span class="score{scls}">{sc:.1f}</span>'
-        f'{rs_badge(r)}'
+        f'{rbadge}'
         f'<div class="rid"><b>{esc(r.get("name"))}</b>'
         f'<em>{esc(r.get("sector"))} · {code}</em></div>'
         f'<div class="rp"><b>{price}</b><span class="{cx(pct)}">{f_pct(pct)}</span></div></div>'
