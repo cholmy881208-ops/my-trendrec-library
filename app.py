@@ -253,7 +253,6 @@ hr{border-color:var(--line)}
 .rr{display:flex;align-items:center;gap:7px;margin-top:6px;padding-left:46px;flex-wrap:nowrap;min-width:0;max-width:100%}
 /* RS 배지가 있는 줄은 둘째 줄도 배지 열에 맞춰 민다 */
 .rowcard.rsx .rr{padding-left:85px}
-@media(max-width:360px){.rowcard.rsx .rr{padding-left:75px}}
 .dots{display:inline-flex;gap:3px;flex:0 0 auto}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--line);display:inline-block}
 .dot.on{background:var(--brass)}
