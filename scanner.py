@@ -606,6 +606,7 @@ def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0,
            scoring.material_score(bigs, globs),
            scoring.sector_score(hot, s_avg, s_up),
            scoring.earn_score(earn_r, earn_o, turn)]
+    nh = scoring.new_high(closes, vols, ma20[-1], ma200[-1])   # 신고가 돌파(점수와 별개)
     return {
         "c": code, "n": name, "mk": market, "s": sector,
         "p": px(closes[-1]), "pct": r2(pct), "tv": r2(closes[-1] * vols[-1] / 1e8),
@@ -621,6 +622,8 @@ def analyze(code, name, bars, deal, fin, news, sector, hot, market=None, mcap=0,
         "hot": 1 if hot else 0,
         "rev": earn_r, "op": earn_o, "turn": 1 if turn else 0,
         "sc": scoring.total_score(*pts), "pts": pts, "dots": dots,
+        "nh": 1 if nh["b"] else 0, "nhv": nh["vr"], "nhp": nh["hi"],
+        "nhd": nh["gap"], "nhw": nh["w"],
         "bigt": (bigs[0]["t"][:70] if bigs else ""),
         "globt": (globs[0]["t"][:70] if globs else ""),
     }
@@ -1043,6 +1046,8 @@ def run_from_db(args):
             "rev": r.get("rev"), "op": r.get("op"), "turn": int(r.get("turn") or 0),
             "sc": scoring.total_score(*pts), "pts": pts, "dots": dots,
             "rs": rs_map.get(r["code"]),
+            "nh": int(r.get("nh") or 0), "nhv": r.get("nhv"), "nhp": r.get("nhp"),
+            "nhd": r.get("nhd"), "nhw": r.get("nhw"),
             "bigt": r.get("bigt") or "", "globt": r.get("globt") or "",
         })
 

@@ -274,3 +274,67 @@ def band(score):
     v = _f(score)
     b = int(v)
     return 5 if b >= 5 else (0 if b < 0 else b)
+
+
+# ---------------------------------------------------------------- 신고가 돌파
+# 차·수·재·시·실 점수와 별개로 '오늘 처음 전고점을 넘은 자리'만 따로 표시한다.
+# (기존 점수 계산·필터·동그라미는 건드리지 않는다 — 배지·필터만 덧붙인다.)
+NH_WINDOW = 250      # 직전 고점을 볼 거래일 수
+NH_MIN_DAYS = 60     # 고점을 인정하는 최소 거래일(신규 상장 종목 대비)
+NH_VOL_MULT = 2.0    # 당일 거래량 ÷ 직전 20일 평균(당일 제외)
+NH_GAIN = 2.0        # 당일 종가 상승률 하한(%)
+
+
+def new_high(closes, vols, ma20=None, ma200=None):
+    """당일 '신고가 돌파' 여부와 근거 — 점수와 별개의 값.
+
+    조건
+      · 당일 첫 돌파 — 어제까지는 직전 250거래일(일봉이 짧으면 보유 일봉, 최소 60일)
+        최고 종가 이하였고, 오늘 종가가 처음으로 그 위
+      · 거래량      — 당일 거래량이 직전 20일 평균(당일 제외)의 2.0배 이상
+      · 캔들        — 당일 종가 상승률 +2% 이상
+      · 추세        — 종가가 200일선 위
+      · 과열 방지   — 20일선 이격 +25% 미만
+
+    돌려주는 값: {"b": bool, "vr": 거래량 배수, "hi": 직전 고점, "gap": 고점 대비 %,
+                  "w": 기준 거래일, "first"/"brk"/"vol_ok"/"gain_ok"/"trend_ok"/"cool_ok"}
+    """
+    closes = list(closes or [])
+    vols = list(vols or [])
+    n = min(len(closes), len(vols))
+    closes, vols = closes[:n], vols[:n]
+    out = {"b": False, "vr": None, "hi": None, "gap": None, "disp": None, "w": 0,
+           "first": False, "brk": False, "vol_ok": False, "gain_ok": False,
+           "trend_ok": False, "cool_ok": False}
+    if n < NH_MIN_DAYS + 1 or not closes[-1] or closes[-1] <= 0:
+        return out
+
+    w = min(NH_WINDOW, n - 1)
+    hi = max(closes[-(w + 1):-1])
+    prior = closes[:n - 2]
+    y_hi = max(prior[-w:]) if prior else None
+    first = bool(y_hi and closes[-2] <= y_hi)      # 어제는 아직 돌파 전
+    brk = bool(hi and closes[-1] > hi)             # 오늘 처음 위로
+
+    base = (sum(vols[-21:-1]) / 20.0) if n >= 21 else 0.0
+    vr = (vols[-1] / base) if base > 0 else None
+    gain = (closes[-1] / closes[-2] - 1.0) * 100.0 if closes[-2] else 0.0
+    m20 = _f(ma20) if ma20 is not None else (sum(closes[-20:]) / 20.0 if n >= 20 else 0.0)
+    m200 = _f(ma200) if ma200 is not None else (sum(closes[-200:]) / 200.0 if n >= 200 else 0.0)
+    trend_ok = bool(m200 and closes[-1] > m200)
+    disp = ((closes[-1] / m20 - 1.0) * 100.0) if m20 else None
+    cool_ok = disp is not None and disp < HOT_DISP
+
+    out.update({
+        "vr": round(vr, 2) if vr is not None else None,
+        "hi": int(round(hi)) if hi else None,
+        "gap": round((closes[-1] / hi - 1.0) * 100.0, 2) if hi else None,
+        "disp": round(disp, 1) if disp is not None else None,
+        "w": w, "first": first, "brk": brk,
+        "vol_ok": bool(vr is not None and vr >= NH_VOL_MULT),
+        "gain_ok": gain >= NH_GAIN,
+        "trend_ok": trend_ok, "cool_ok": cool_ok,
+    })
+    out["b"] = bool(first and brk and out["vol_ok"] and out["gain_ok"]
+                    and trend_ok and cool_ok)
+    return out

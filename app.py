@@ -350,6 +350,17 @@ hr{border-color:var(--line)}
 .rsb.hi{border-color:var(--teal);color:var(--teal);background:var(--tealbg)}
 .rss{font-family:var(--mono);font-size:9.5px;font-weight:700;color:var(--mute)}
 .rss.hi{color:var(--teal)}
+/* ---------- 신고가 돌파(점수와 별개) ---------- */
+.nhb{display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;font-size:10px;font-weight:700;
+  padding:2px 6px;border-radius:6px;border:1px solid var(--up);color:var(--up);background:var(--upbg);
+  line-height:1.3;white-space:nowrap;font-family:var(--sans)}
+.nhb i{font-style:normal;font-family:var(--mono);font-weight:600;font-size:9.5px;opacity:.92}
+.nhline{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0 2px;padding:7px 9px;
+  border:1px dashed var(--line);border-radius:9px;background:var(--card2);
+  font-size:11.5px;color:var(--ink2);font-family:var(--sans)}
+.nhline b{font-size:11.5px;color:var(--up)}
+.nhline.off b{color:var(--mute)}
+.nhline span{font-size:10.5px;color:var(--mute)}
 .rsline{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0 2px;padding:7px 9px;
   border:1px dashed var(--line);border-radius:9px;background:var(--card2);
   font-size:11.5px;color:var(--ink2);font-family:var(--sans)}
@@ -703,6 +714,8 @@ def load_bundle(path: str, mtime: float):
             "sc": round(float(s.get("sc") or 0), 1),
             "pts": s.get("pts") or [],
             "rs": s.get("rs"),
+            "nh": int(s.get("nh") or 0), "nhv": s.get("nhv"), "nhp": s.get("nhp"),
+            "nhd": s.get("nhd"), "nhw": s.get("nhw"),
             "d0": int(dots[0]) if len(dots) > 0 else 0,
             "d1": int(dots[1]) if len(dots) > 1 else 0,
             "d2": int(dots[2]) if len(dots) > 2 else 0,
@@ -718,7 +731,8 @@ def load_bundle(path: str, mtime: float):
     if df.empty:
         return {"error": "스냅샷에 종목이 없습니다."}
     for col in ("price", "pct", "tval", "mcap", "ma20", "ma50", "ma150", "ma200",
-                "c2x", "fsum", "osum", "rev", "op", "sc", "c1d", "disp", "rs"):
+                "c2x", "fsum", "osum", "rev", "op", "sc", "c1d", "disp", "rs",
+                "nhv", "nhp", "nhd", "nhw"):
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df.sort_values(["sc", "pct"], ascending=[False, False]).reset_index(drop=True)
 
@@ -925,7 +939,7 @@ def init_state():
 def default_filters():
     return {"c": [], "cm": "or", "s": [], "sm": "or", "mat": [], "hot": False,
             "sec": [], "e": [], "q": "", "min": 0, "min_tval": 100, "min_mcap": 4000,
-            "exh": False, "wl": False, "rs_min": 0, "sort": "점수 순"}
+            "exh": False, "wl": False, "rs_min": 0, "nh": False, "sort": "점수 순"}
 
 
 def apply_pending():
@@ -944,6 +958,7 @@ def apply_pending():
         ss["f_hot"] = bool(pf.get("hot"))
         ss["f_exh"] = bool(pf.get("exh"))
         ss["f_rs"] = bool(pf.get("rs_min"))
+        ss["f_nh"] = bool(pf.get("nh"))
         ss["f_wl"] = bool(pf.get("wl"))
         ss["f_sec"] = list(pf.get("sec", []))
         ss["f_q"] = pf.get("q", "")
@@ -1073,6 +1088,8 @@ def apply_filters(df: pd.DataFrame, F: dict):
             m &= (df["mcap"].fillna(0) / 1e8) >= mm_cap
     if F.get("exh"):
         m &= df["bh_k"] != "hot"
+    if F.get("nh"):
+        m &= df["nh"].fillna(0) == 1
     rs_min = int(F.get("rs_min") or 0)
     if rs_min > 0 and "rs" in df.columns and df["rs"].notna().any():
         m &= df["rs"].fillna(0) >= rs_min
@@ -1112,6 +1129,8 @@ def filter_summary(F: dict):
         parts.append("과열 제외")
     if F.get("rs_min"):
         parts.append("RS %d↑" % int(F["rs_min"]))
+    if F.get("nh"):
+        parts.append("신고가 돌파")
     if F.get("wl"):
         parts.append("★ 추적관찰만")
     if F.get("q"):
@@ -1126,6 +1145,8 @@ def export_frame(df: pd.DataFrame):
         "종목명": df["name"], "코드": df["code"], "시장": df["market"], "업종": df["sector"],
         "현재가": df["price"], "등락률(%)": df["pct"], "총점": df["sc"].round(1),
         "RS": df["rs"] if "rs" in df.columns else "",
+        "신고가돌파": df["nh"].map(yn) if "nh" in df.columns else "",
+        "신고가거래량(배)": df["nhv"] if "nhv" in df.columns else "",
         "차트": df["d0"].map(yn), "수급": df["d1"].map(yn), "재료": df["d2"].map(yn),
         "시황": df["d3"].map(yn), "실적": df["d4"].map(yn),
         "외국인5일(주)": df["fsum"], "기관5일(주)": df["osum"],
@@ -1415,6 +1436,28 @@ def rs_text(row) -> str:
     return f'<span class="rss{" hi" if v >= 80 else ""}">RS {v}</span> '
 
 
+def nh_badge(row) -> str:
+    """신고가 돌파 배지 — 직전 250거래일 고점을 오늘 처음 넘은 종목만. 없으면 빈 문자열."""
+    flag = row.get("nh")
+    if flag is None or pd.isna(flag) or int(flag) != 1:
+        return ""
+    vr = row.get("nhv")
+    hi = row.get("nhp")
+    gap = row.get("nhd")
+    w = int(row.get("nhw") or 250)
+    hitxt = (f"{int(round(float(hi))):,}원"
+             if hi is not None and not pd.isna(hi) else "전고점")
+    bits = [f"직전 {w}거래일 최고 종가 {hitxt}을 오늘 처음 넘었습니다"]
+    if gap is not None and not pd.isna(gap):
+        bits.append(f"돌파 {float(gap):+.2f}%")
+    vtxt = ""
+    if vr is not None and not pd.isna(vr):
+        vtxt = f'<i>×{float(vr):.1f}</i>'
+        bits.append(f"거래량 {float(vr):.1f}배")
+    return (f'<span class="nhb" title="{esc(" · ".join(bits))}">신고가 돌파'
+            f'{" " + vtxt if vtxt else ""}</span>')
+
+
 def row_html(r, live=None) -> str:
     code = str(r["code"])
     price = f_int(r.get("price"))
@@ -1433,7 +1476,7 @@ def row_html(r, live=None) -> str:
         f'<div class="rid"><b>{esc(r.get("name"))}</b>'
         f'<em>{esc(r.get("sector"))} · {code}</em></div>'
         f'<div class="rp"><b>{price}</b><span class="{cx(pct)}">{f_pct(pct)}</span></div></div>'
-        f'<div class="rr" style="padding-right:26px">{bh_badge(r)}{dots_html(r)}'
+        f'<div class="rr" style="padding-right:26px">{nh_badge(r)}{bh_badge(r)}{dots_html(r)}'
         f'<span class="rmeta">{esc(meta)}</span></div>'
         f'</div>'
     )
@@ -1718,6 +1761,7 @@ def sync_filters_from_widgets():
     F["hot"] = bool(ss.get("f_hot"))
     F["exh"] = bool(ss.get("f_exh"))
     F["rs_min"] = RS_FILTER if ss.get("f_rs") else 0
+    F["nh"] = bool(ss.get("f_nh"))
     F["wl"] = bool(ss.get("f_wl"))
     F["sec"] = list(ss.get("f_sec") or [])
     F["q"] = ss.get("f_q", "")
@@ -1782,13 +1826,17 @@ def filter_widgets(bundle):
             st.markdown('<div class="fnote">분기 매출·영업이익 YoY, 흑자전환</div>',
                         unsafe_allow_html=True)
 
-    e1, e2 = st.columns(2, gap="small")
+    e1, e2, e3 = st.columns(3, gap="small")
     with e1:
         st.toggle("과열(20일선 +25%↑) 제외", key="f_exh",
                   help="부자회사원 기준 — 20일선에서 25% 넘게 뜬 종목은 추격매수하지 않습니다")
     with e2:
         st.toggle("RS 80 이상만 보기", key="f_rs",
                   help="RS(상대강도) 80 이상 = 전체 종목 중 최근 3~12개월 수익률 상위 20%")
+    with e3:
+        st.toggle("신고가 돌파만 보기", key="f_nh",
+                  help="직전 250거래일 최고 종가를 오늘 처음 넘으면서 거래량 2배↑·종가 +2%↑·"
+                       "200일선 위·20일선 이격 +25% 미만인 종목")
     q1, q2, q3 = st.columns([1.6, 1.1, 0.7], gap="small")
     with q1:
         st.text_input("검색", key="f_q", placeholder="종목명·코드 검색 (전 종목)",
@@ -1829,6 +1877,7 @@ def page_screener(bundle):
         ss["f_hot"] = bool(F0["hot"])
         ss["f_exh"] = bool(F0.get("exh"))
         ss["f_rs"] = bool(F0.get("rs_min"))
+        ss["f_nh"] = bool(F0.get("nh"))
         ss["f_wl"] = bool(F0.get("wl"))
         ss["f_sec"] = list(F0["sec"])
         ss["f_q"] = F0["q"]
@@ -2219,6 +2268,57 @@ def render_detail(bundle, code, key_prefix="scr", from_list=False):
                 f'<div class="rsline"><b>RS {rsv}</b><span>상대강도 · 전체 '
                 f'{len(bundle["stocks"]):,}종목 중 최근 3~12개월 수익률 상위 {top}%</span></div>',
                 unsafe_allow_html=True)
+
+        # 신고가 돌파 — 직전 250거래일 고점·거래량 배수까지 근거를 같이 보여 준다
+        nh_hi = row.get("nhp")
+        nh_vr = row.get("nhv")
+        nh_gap = row.get("nhd")
+        nh_w = int(row.get("nhw") or 250)
+        if (nh_hi is not None and not pd.isna(nh_hi)) or (nh_vr is not None and not pd.isna(nh_vr)):
+            vrt = "" if (nh_vr is None or pd.isna(nh_vr)) else f"거래량 {float(nh_vr):.1f}배"
+            hitxt = (f"{int(round(float(nh_hi))):,}원"
+                     if (nh_hi is not None and not pd.isna(nh_hi)) else "전고점")
+            if int(row.get("nh") or 0):
+                hit = f"직전 {nh_w}거래일 최고 {hitxt}을 오늘 처음 넘었습니다"
+                if nh_gap is not None and not pd.isna(nh_gap):
+                    hit += f" (돌파 {float(nh_gap):+.2f}%)"
+                if vrt:
+                    hit += f" · {vrt}"
+                st.markdown(f'<div class="nhline"><b>신고가 돌파</b><span>{esc(hit)}</span></div>',
+                            unsafe_allow_html=True)
+            else:
+                why = []
+                gapv = None if (nh_gap is None or pd.isna(nh_gap)) else float(nh_gap)
+                vrv = None if (nh_vr is None or pd.isna(nh_vr)) else float(nh_vr)
+                pctv = row.get("pct")
+                m200 = row.get("ma200")
+                pv = row.get("price")
+                if gapv is not None and gapv <= 0:
+                    why.append(f"고점까지 {gapv:+.2f}%")
+                else:
+                    # 고점은 넘었는데 다른 조건에서 걸린 경우 — 걸린 것을 짚어 준다
+                    if m200 is not None and not pd.isna(m200) and pv and float(pv) <= float(m200):
+                        why.append("200일선 아래")
+                    if vrv is not None and vrv < 2.0:
+                        why.append(f"거래량 {vrv:.1f}배(2배 미만)")
+                    if pctv is not None and not pd.isna(pctv) and float(pctv) < 2.0:
+                        why.append("당일 상승률 +2% 미만")
+                    if row.get("bh_k") == "hot":
+                        dp = row.get("disp")
+                        why.append(f"20일선 이격 {float(dp):+.1f}% 과열"
+                                   if dp is not None and not pd.isna(dp) else "20일선 과열")
+                    if not why:
+                        why.append("어제 이미 돌파(연속)")
+                if not why:
+                    if gapv is not None:
+                        why.append(f"250일 고점 대비 {gapv:+.2f}%")
+                    if vrv is not None:
+                        why.append(f"거래량 {vrv:.1f}배")
+                st.markdown(
+                    f'<div class="nhline off"><b>신고가 돌파 아님</b>'
+                    f'<span>{esc("직전 %d거래일 고점 %s · " % (nh_w, hitxt)
+                               + (" · ".join(why) or "자료 부족"))}</span></div>',
+                    unsafe_allow_html=True)
 
         # 부자회사원 매매 기준 — 차트 아래 안내
         p_now = price if price else row.get("price")
