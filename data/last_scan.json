@@ -1,10 +1,10 @@
 {
   "v": 1,
-  "generated": 1797490078,
-  "asof": "2026-12-17",
-  "universe": 2573,
-  "scan_ms": 214901,
-  "ok_bars": 2573,
+  "generated": 1797576368,
+  "asof": "2026-12-18",
+  "universe": 2574,
+  "scan_ms": 214527,
+  "ok_bars": 2574,
   "stocks": 2563,
-  "bars": 618
+  "bars": 607
 }
